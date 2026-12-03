@@ -1,174 +1,129 @@
 /**
- * ALPINE LAB 3D — Interactive 3D Equipment & Exploded View Renderer
- * Lets learners orbit 360° around a Ski or Snowboard and toggle Exploded View
- * to inspect Topsheet, Wood Core, Steel Edges, Sintered Base, and Bindings.
+ * ALPINE LAB 3D — Three.js WebGL PBR Equipment & Exploded View Renderer
+ * Real-time 360° OrbitControls + smooth Exploded View separating
+ * Base, Steel Edges, Wood Core, Topsheet, and Bindings for Ski & Snowboard.
  */
 
-function rotY(p, a) {
-  const c = Math.cos(a), s = Math.sin(a);
-  return { x: p.x * c + p.z * s, y: p.y, z: -p.x * s + p.z * c };
-}
-function rotX(p, a) {
-  const c = Math.cos(a), s = Math.sin(a);
-  return { x: p.x, y: p.y * c - p.z * s, z: p.y * s + p.z * c };
-}
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 
 export class Equipment3DRenderer {
   constructor(canvas) {
     this.canvas = canvas;
-    this.ctx = canvas.getContext('2d');
     this.discipline = 'snowboard';
     this.exploded = false;
     this.explodeProgress = 0;
-    this.yaw = 0.65;
-    this.pitch = 0.48;
-    this.autoRotate = true;
-    this._dragging = false;
-    this._lastX = 0;
-    this._lastY = 0;
-    this._bindEvents();
+
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+
+    this.scene = new THREE.Scene();
+    this.scene.background = new THREE.Color('#101922');
+
+    this.camera = new THREE.PerspectiveCamera(40, 16 / 10, 0.1, 40);
+    this.camera.position.set(1.9, 1.35, 2.3);
+
+    this.controls = new OrbitControls(this.camera, canvas);
+    this.controls.enableDamping = true;
+    this.controls.autoRotate = true;
+    this.controls.autoRotateSpeed = 1.4;
+    this.controls.minDistance = 1.6;
+    this.controls.maxDistance = 6.0;
+
+    const hemi = new THREE.HemisphereLight('#dce8ed', '#1e2f3d', 1.3);
+    const key = new THREE.DirectionalLight('#ffffff', 2.0);
+    key.position.set(3, 5, 4);
+    const rim = new THREE.DirectionalLight('#65c9d5', 1.1);
+    rim.position.set(-4, 2, -3);
+    this.scene.add(hemi, key, rim);
+
+    const grid = new THREE.GridHelper(6, 12, '#344858', '#1e2f3c');
+    grid.position.y = -0.65;
+    this.scene.add(grid);
+
+    this.root = new THREE.Group();
+    this.scene.add(this.root);
+
+    this._buildLayers();
+    this._lastW = 0;
+    this._lastH = 0;
   }
 
-  _bindEvents() {
-    const c = this.canvas;
-    c.addEventListener('mousedown', (e) => {
-      this._dragging = true;
-      this.autoRotate = false;
-      this._lastX = e.clientX;
-      this._lastY = e.clientY;
-    });
-    window.addEventListener('mousemove', (e) => {
-      if (!this._dragging) return;
-      this.yaw += (e.clientX - this._lastX) * 0.01;
-      this.pitch = Math.max(0.1, Math.min(1.25, this.pitch + (e.clientY - this._lastY) * 0.008));
-      this._lastX = e.clientX;
-      this._lastY = e.clientY;
-    });
-    window.addEventListener('mouseup', () => { this._dragging = false; });
-  }
+  _buildLayers() {
+    this.layers = {};
+    const makeLayer = (color, opts = {}) => {
+      const mesh = new THREE.Mesh(
+        new THREE.BoxGeometry(1, 0.024, 2.2),
+        new THREE.MeshStandardMaterial({ color, ...opts })
+      );
+      this.root.add(mesh);
+      return mesh;
+    };
 
-  _project(pt, w, h) {
-    let p = rotY(pt, this.yaw);
-    p = rotX(p, this.pitch);
-    const zCam = p.z + 3.6;
-    const fov = Math.min(w, h) * 1.15;
-    const inv = fov / Math.max(0.5, zCam);
-    return { sx: w * 0.5 + p.x * inv, sy: h * 0.54 - p.y * inv, depth: zCam };
+    this.layers.base = makeLayer('#0f172a', { roughness: 0.25, metalness: 0.2 });
+    this.layers.edges = makeLayer('#65c9d5', { roughness: 0.15, metalness: 0.85, wireframe: false });
+    this.layers.core = makeLayer('#b45309', { roughness: 0.65, metalness: 0.05 });
+    this.layers.topsheet = makeLayer('#263747', { roughness: 0.3, metalness: 0.35 });
+
+    this.bindingsGroup = new THREE.Group();
+    const bindMat = new THREE.MeshStandardMaterial({ color: '#e66b3d', roughness: 0.35, metalness: 0.3 });
+    this.bind1 = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.06, 0.22), bindMat);
+    this.bind2 = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.06, 0.22), bindMat);
+    this.bindingsGroup.add(this.bind1, this.bind2);
+    this.root.add(this.bindingsGroup);
   }
 
   render(dt) {
-    const canvas = this.canvas;
-    const rect = canvas.getBoundingClientRect();
+    const rect = this.canvas.getBoundingClientRect();
     if (rect.width < 10 || rect.height < 10) return;
 
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
     const w = Math.floor(rect.width);
     const h = Math.floor(rect.height);
-    if (canvas.width !== w * dpr || canvas.height !== h * dpr) {
-      canvas.width = w * dpr;
-      canvas.height = h * dpr;
+    if (w !== this._lastW || h !== this._lastH) {
+      this._lastW = w;
+      this._lastH = h;
+      this.renderer.setSize(w, h, false);
+      this.camera.aspect = w / h;
+      this.camera.updateProjectionMatrix();
     }
 
-    if (this.autoRotate) this.yaw += dt * 0.45;
     const targetExp = this.exploded ? 1 : 0;
-    this.explodeProgress += (targetExp - this.explodeProgress) * Math.min(1, dt * 7);
-
-    const ctx = this.ctx;
-    ctx.save();
-    ctx.scale(dpr, dpr);
-
-    // Alpine Midnight-Glacier backdrop
-    const grad = ctx.createRadialGradient(w * 0.5, h * 0.45, 20, w * 0.5, h * 0.5, w * 0.75);
-    grad.addColorStop(0, '#1f3142');
-    grad.addColorStop(1, '#111820');
-    ctx.fillStyle = grad;
-    ctx.fillRect(0, 0, w, h);
-
+    this.explodeProgress += (targetExp - this.explodeProgress) * Math.min(1, dt * 6);
     const exp = this.explodeProgress;
+
     const isBoard = this.discipline === 'snowboard';
-    const halfW = isBoard ? 0.24 : 0.085;
-    const waistW = isBoard ? 0.20 : 0.068;
-    const halfL = 1.05;
+    const wScale = isBoard ? 0.42 : 0.16;
 
-    const makeBoardShape = (yOffset, camber = 0.04) => [
-      { x: 0, y: yOffset + 0.11, z: -halfL - 0.14 },
-      { x: halfW, y: yOffset, z: -halfL * 0.75 },
-      { x: waistW, y: yOffset + camber, z: 0 },
-      { x: halfW, y: yOffset, z: halfL * 0.75 },
-      { x: 0, y: yOffset + 0.12, z: halfL + 0.16 },
-      { x: -halfW, y: yOffset, z: halfL * 0.75 },
-      { x: -waistW, y: yOffset + camber, z: 0 },
-      { x: -halfW, y: yOffset, z: -halfL * 0.75 },
-    ];
+    this.layers.base.scale.set(wScale, 1, 1);
+    this.layers.edges.scale.set(wScale * 1.06, 0.7, 1.01);
+    this.layers.core.scale.set(wScale * 0.94, 1.15, 0.96);
+    this.layers.topsheet.scale.set(wScale, 1, 1);
 
-    const layers = [
-      { name: 'Base (Đế trượt Sintered/Extruded)', y: -0.26 * exp, fill: '#0f172a', stroke: '#94a3b8', lw: 1.5 },
-      { name: 'Steel Edges (Cạnh thép 360°)', y: -0.10 * exp, fill: 'rgba(56, 189, 248, 0.12)', stroke: '#38bdf8', lw: 3.0 },
-      { name: 'Wood Core (Lõi gỗ & Sợi Carbon)', y: 0.08 * exp, fill: '#b45309', stroke: '#fcd34d', lw: 1.4 },
-      { name: 'Topsheet (Mặt bảo vệ & Đồ họa)', y: 0.26 * exp, fill: isBoard ? '#263747' : '#1e3a5f', stroke: '#E66B3D', lw: 2.0 },
-    ];
+    this.layers.base.position.y = -0.34 * exp - 0.03;
+    this.layers.edges.position.y = -0.14 * exp - 0.01;
+    this.layers.core.position.y = 0.08 * exp + 0.01;
+    this.layers.topsheet.position.y = 0.28 * exp + 0.035;
 
-    // Draw layers from bottom to top
-    for (const layer of layers) {
-      const pts = makeBoardShape(layer.y).map((p) => this._project(p, w, h));
-      ctx.beginPath();
-      pts.forEach((p, idx) => (idx === 0 ? ctx.moveTo(p.sx, p.sy) : ctx.lineTo(p.sx, p.sy)));
-      ctx.closePath();
-      ctx.fillStyle = layer.fill;
-      ctx.fill();
-      ctx.strokeStyle = layer.stroke;
-      ctx.lineWidth = layer.lw;
-      ctx.stroke();
-
-      if (exp > 0.25) {
-        const anchor = pts[3];
-        ctx.font = '600 11px system-ui, sans-serif';
-        ctx.fillStyle = '#DCE8ED';
-        ctx.fillText(`← ${layer.name}`, anchor.sx + 10, anchor.sy + 4);
-      }
+    this.bindingsGroup.position.y = 0.42 * exp + 0.075;
+    if (isBoard) {
+      this.bind1.visible = true;
+      this.bind2.visible = true;
+      this.bind1.position.set(0, 0, 0.46);
+      this.bind1.rotation.y = 0.25;
+      this.bind1.scale.set(1, 1, 1);
+      this.bind2.position.set(0, 0, -0.46);
+      this.bind2.rotation.y = -0.2;
+      this.bind2.scale.set(1, 1, 1);
+    } else {
+      this.bind1.visible = true;
+      this.bind2.visible = false;
+      this.bind1.position.set(0, 0, 0);
+      this.bind1.rotation.y = 0;
+      this.bind1.scale.set(0.48, 1, 2.2);
     }
 
-    // Bindings layer on top
-    const bindY = 0.30 * exp + 0.04;
-    const bindPositions = isBoard ? [-0.36, 0.36] : [0];
-    for (const bz of bindPositions) {
-      const bPts = [
-        { x: -halfW * 0.65, y: bindY, z: bz - 0.14 },
-        { x: halfW * 0.65, y: bindY, z: bz - 0.14 },
-        { x: halfW * 0.65, y: bindY, z: bz + 0.14 },
-        { x: -halfW * 0.65, y: bindY, z: bz + 0.14 },
-      ].map((p) => this._project(p, w, h));
-
-      ctx.beginPath();
-      bPts.forEach((p, i) => (i === 0 ? ctx.moveTo(p.sx, p.sy) : ctx.lineTo(p.sx, p.sy)));
-      ctx.closePath();
-      ctx.fillStyle = '#E66B3D';
-      ctx.fill();
-      ctx.strokeStyle = '#fff';
-      ctx.lineWidth = 1.2;
-      ctx.stroke();
-    }
-
-    // Key anatomy callouts when assembled
-    if (exp <= 0.25) {
-      const nose = this._project({ x: 0, y: 0.14, z: halfL + 0.16 }, w, h);
-      const waist = this._project({ x: waistW, y: 0.04, z: 0 }, w, h);
-      const tail = this._project({ x: 0, y: 0.12, z: -halfL - 0.14 }, w, h);
-
-      ctx.font = '600 11px system-ui, sans-serif';
-      ctx.fillStyle = '#E66B3D';
-      ctx.fillText('● Nose / Tip (Mũi)', nose.sx + 8, nose.sy);
-      ctx.fillStyle = '#38bdf8';
-      ctx.fillText('● Sidecut & Waist (Eo ván)', waist.sx + 10, waist.sy);
-      ctx.fillStyle = '#DCE8ED';
-      ctx.fillText('● Tail (Đuôi)', tail.sx + 8, tail.sy);
-    }
-
-    // Hint
-    ctx.font = '500 11px system-ui, sans-serif';
-    ctx.fillStyle = 'rgba(220, 232, 237, 0.6)';
-    ctx.fillText('Kéo chuột để xoay 360° · Bật Exploded View để tách lớp cấu tạo', 12, h - 12);
-
-    ctx.restore();
+    this.controls.update();
+    this.renderer.render(this.scene, this.camera);
   }
 }
