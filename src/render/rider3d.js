@@ -1,16 +1,16 @@
 /**
- * 3D Articulated Human Model + Ski/Snowboard + Force Vector Renderer
- * Pure Canvas 2D with custom 3D perspective projection, painter's sorting,
- * interactive orbit camera, articulated joints, and snow slope animation.
+ * ALPINE LAB 3D — 3D Articulated Human Model, Ghost Rider Compare & Multi-Angle Camera
+ * Supports 7 camera presets (Orbit 360°, Rear, Front, Side, Top, Boot-Level, Drone),
+ * Skeleton layer, Physics Force Vectors, Snow Surface tinting, A-Frame knee collapse,
+ * and translucent Ghost Rider overlay for Correct vs Mistake comparison.
  */
+
+import { getSnowSurface } from '../engine/terrainEngine.js';
 
 const DEG2RAD = Math.PI / 180;
 
-// Simple 3D vector helpers
 function vec3(x, y, z) { return { x, y, z }; }
 function add(a, b) { return { x: a.x + b.x, y: a.y + b.y, z: a.z + b.z }; }
-function sub(a, b) { return { x: a.x - b.x, y: a.y - b.y, z: a.z - b.z }; }
-function scale(a, s) { return { x: a.x * s, y: a.y * s, z: a.z * s }; }
 
 function rotX(p, a) {
   const c = Math.cos(a), s = Math.sin(a);
@@ -30,16 +30,17 @@ export class Rider3DRenderer {
     this.canvas = canvas;
     this.ctx = canvas.getContext('2d');
 
-    // Orbit camera angles (radians)
-    // Coordinate system:
-    // +X = Rider's Right, +Y = Up (normal to slope), +Z = Forward (direction of skis/board nose)
-    this.camYaw = -0.58;      // 3/4 rear-side view
+    this.camYaw = -0.58;
     this.camPitch = 0.34;
     this.camDist = 4.6;
+    this.camTargetY = 0.88;
+
     this.showVectors = true;
+    this.showSkeleton = false;
+    this.showGhost = false;
+    this.ghostParams = null; // ideal reference params for Side-by-Side Ghost compare
     this.scrollOffset = 0;
 
-    // Mouse / Touch drag orbit
     this._dragging = false;
     this._lastX = 0;
     this._lastY = 0;
@@ -61,7 +62,7 @@ export class Rider3DRenderer {
       this._lastX = x;
       this._lastY = y;
       this.camYaw += dx * 0.0085;
-      this.camPitch = Math.max(0.06, Math.min(1.18, this.camPitch + dy * 0.007));
+      this.camPitch = Math.max(0.03, Math.min(1.45, this.camPitch + dy * 0.007));
     };
     const onUp = () => {
       this._dragging = false;
@@ -73,56 +74,44 @@ export class Rider3DRenderer {
     window.addEventListener('mouseup', onUp);
 
     c.addEventListener('touchstart', (e) => {
-      if (e.touches.length === 1) {
-        onDown(e.touches[0].clientX, e.touches[0].clientY);
-      }
+      if (e.touches.length === 1) onDown(e.touches[0].clientX, e.touches[0].clientY);
     }, { passive: true });
     window.addEventListener('touchmove', (e) => {
-      if (this._dragging && e.touches.length === 1) {
-        onMove(e.touches[0].clientX, e.touches[0].clientY);
-      }
+      if (this._dragging && e.touches.length === 1) onMove(e.touches[0].clientX, e.touches[0].clientY);
     }, { passive: true });
     window.addEventListener('touchend', onUp);
   }
 
   setCameraPreset(preset) {
+    this.camTargetY = 0.88;
     if (preset === 'iso') {
-      this.camYaw = -0.58;
-      this.camPitch = 0.34;
-      this.camDist = 4.6;
+      this.camYaw = -0.58; this.camPitch = 0.34; this.camDist = 4.6;
     } else if (preset === 'rear') {
-      this.camYaw = 0.0;
-      this.camPitch = 0.26;
-      this.camDist = 4.5;
+      this.camYaw = 0.0; this.camPitch = 0.26; this.camDist = 4.5;
     } else if (preset === 'front') {
-      this.camYaw = Math.PI;
-      this.camPitch = 0.26;
-      this.camDist = 4.5;
+      this.camYaw = Math.PI; this.camPitch = 0.26; this.camDist = 4.5;
     } else if (preset === 'side') {
-      this.camYaw = -Math.PI / 2;
-      this.camPitch = 0.22;
-      this.camDist = 4.7;
+      this.camYaw = -Math.PI / 2; this.camPitch = 0.20; this.camDist = 4.7;
+    } else if (preset === 'top') {
+      this.camYaw = 0.0; this.camPitch = 1.40; this.camDist = 5.1;
+    } else if (preset === 'boot') {
+      this.camYaw = 0.25; this.camPitch = 0.08; this.camDist = 2.6; this.camTargetY = 0.32;
+    } else if (preset === 'drone') {
+      this.camYaw = -0.78; this.camPitch = 0.72; this.camDist = 6.2;
     }
   }
 
   _project(pt, w, h) {
-    // Shift origin up slightly so rider is centered vertically
-    const targetY = 0.88;
-    let p = { x: pt.x, y: pt.y - targetY, z: pt.z };
-
-    // Apply camera yaw (around Y) then pitch (around X)
+    let p = { x: pt.x, y: pt.y - this.camTargetY, z: pt.z };
     p = rotY(p, this.camYaw);
     p = rotX(p, this.camPitch);
-
-    // Camera sits at -Z looking toward +Z (Wait: let's place camera at +Z or -Z cleanly)
-    // With camYaw = 0, rider's back (-Z) faces camera if camera is at z = -camDist.
     const zCam = p.z + this.camDist;
     const fov = Math.min(w, h) * 1.08;
     const invZ = fov / Math.max(0.4, zCam);
 
     return {
       sx: w * 0.5 + p.x * invZ,
-      sy: h * 0.54 - p.y * invZ,
+      sy: h * 0.55 - p.y * invZ,
       depth: zCam,
       scale: invZ,
     };
@@ -144,28 +133,30 @@ export class Rider3DRenderer {
     ctx.save();
     ctx.scale(dpr, dpr);
 
-    // Advance snow scroll
     this.scrollOffset = (this.scrollOffset + engine.speed * dt * 0.65) % 1.0;
 
-    // 1. Sky & Alpine Backdrop Gradient
+    // 1. Midnight-Glacier Sky Backdrop
     const skyGrad = ctx.createLinearGradient(0, 0, 0, h);
-    skyGrad.addColorStop(0, '#0b192c');
-    skyGrad.addColorStop(0.42, '#16324f');
-    skyGrad.addColorStop(0.68, '#28527a');
-    skyGrad.addColorStop(1, '#dcebf7');
+    skyGrad.addColorStop(0, '#111820');
+    skyGrad.addColorStop(0.45, '#1d2d3d');
+    skyGrad.addColorStop(0.72, '#263747');
+    skyGrad.addColorStop(1, '#DCE8ED');
     ctx.fillStyle = skyGrad;
     ctx.fillRect(0, 0, w, h);
 
-    // Subtle alpine mountain silhouette in background
     this._drawMountains(ctx, w, h);
-
-    // 2. Animated Snow Slope Plane
     this._drawSnowGround(ctx, w, h, engine);
 
-    // 3. Build 3D Geometry (Equipment + Human + Vectors)
+    // 2. Build 3D Primitives
     const primitives = [];
     const p = engine.params;
-    const pose = this._computePose(engine);
+    const pose = this._computePose(p);
+
+    // Optional Ghost Rider (Correct Pose reference)
+    if (this.showGhost && this.ghostParams) {
+      const ghostPose = this._computePose(this.ghostParams);
+      this._buildHuman(primitives, this.ghostParams, ghostPose, { ghost: true });
+    }
 
     if (p.discipline === 'ski') {
       this._buildSkis(primitives, engine, pose);
@@ -173,13 +164,13 @@ export class Rider3DRenderer {
       this._buildSnowboard(primitives, engine, pose);
     }
 
-    this._buildHuman(primitives, engine, pose);
+    this._buildHuman(primitives, p, pose, { ghost: false, skeleton: this.showSkeleton });
 
     if (this.showVectors) {
       this._buildForceVectors(primitives, engine, pose);
     }
 
-    // 4. Painter's Sort (furthest depth first) & Draw
+    // 3. Project & Depth Sort
     const projected = primitives.map((prim) => {
       if (prim.type === 'poly') {
         const pts = prim.points.map((pt) => this._project(pt, w, h));
@@ -195,7 +186,7 @@ export class Rider3DRenderer {
       } else if (prim.type === 'arrow') {
         const a = this._project(prim.a, w, h);
         const b = this._project(prim.b, w, h);
-        return { ...prim, a2: a, b2: b, depth: (a.depth + b.depth) * 0.5 - 0.15 };
+        return { ...prim, a2: a, b2: b, depth: (a.depth + b.depth) * 0.5 - 0.18 };
       }
       return prim;
     });
@@ -205,24 +196,13 @@ export class Rider3DRenderer {
     for (const item of projected) {
       if (item.type === 'poly') {
         ctx.beginPath();
-        item.pts.forEach((pt, idx) => {
-          if (idx === 0) ctx.moveTo(pt.sx, pt.sy);
-          else ctx.lineTo(pt.sx, pt.sy);
-        });
+        item.pts.forEach((pt, idx) => (idx === 0 ? ctx.moveTo(pt.sx, pt.sy) : ctx.lineTo(pt.sx, pt.sy)));
         ctx.closePath();
-        if (item.fill) {
-          ctx.fillStyle = item.fill;
-          ctx.fill();
-        }
-        if (item.stroke) {
-          ctx.strokeStyle = item.stroke;
-          ctx.lineWidth = item.lineWidth || 1.2;
-          ctx.stroke();
-        }
+        if (item.fill) { ctx.fillStyle = item.fill; ctx.fill(); }
+        if (item.stroke) { ctx.strokeStyle = item.stroke; ctx.lineWidth = item.lineWidth || 1.2; ctx.stroke(); }
       } else if (item.type === 'capsule') {
         const radiusPx = Math.max(1.5, item.radius * ((item.a2.scale + item.b2.scale) * 0.5));
         ctx.lineCap = 'round';
-        // Subtle dark outline for depth readability
         if (item.outline) {
           ctx.beginPath();
           ctx.moveTo(item.a2.sx, item.a2.sy);
@@ -243,29 +223,22 @@ export class Rider3DRenderer {
         ctx.arc(item.c2.sx, item.c2.sy, r, 0, Math.PI * 2);
         ctx.fillStyle = item.color;
         ctx.fill();
-        if (item.stroke) {
-          ctx.strokeStyle = item.stroke;
-          ctx.lineWidth = 1.5;
-          ctx.stroke();
-        }
+        if (item.stroke) { ctx.strokeStyle = item.stroke; ctx.lineWidth = 1.5; ctx.stroke(); }
       } else if (item.type === 'arrow') {
         this._drawArrow2D(ctx, item.a2, item.b2, item.color, item.label);
       }
     }
 
-    // 5. Snow Spray Particles in 3D view
     this._drawSpray(ctx, w, h, engine);
-
-    // 6. On-canvas HUD badges (Active Edge + Slope Grade)
     this._drawOverlayHUD(ctx, w, h, engine);
 
     ctx.restore();
   }
 
   _drawMountains(ctx, w, h) {
-    const horizon = h * 0.45;
+    const horizon = h * 0.44;
     ctx.save();
-    ctx.fillStyle = 'rgba(203, 226, 245, 0.14)';
+    ctx.fillStyle = 'rgba(220, 232, 237, 0.11)';
     ctx.beginPath();
     ctx.moveTo(0, horizon + 40);
     ctx.lineTo(w * 0.14, horizon - 55);
@@ -282,7 +255,7 @@ export class Rider3DRenderer {
   }
 
   _drawSnowGround(ctx, w, h, engine) {
-    // Draw a 3D snow patch grid centered around the rider
+    const surface = getSnowSurface(engine.params.snowSurface);
     const halfW = 3.8;
     const zMin = -3.6;
     const zMax = 4.2;
@@ -295,9 +268,8 @@ export class Rider3DRenderer {
     ];
 
     const snowGrad = ctx.createLinearGradient(0, h * 0.35, 0, h);
-    snowGrad.addColorStop(0, '#c6dff2');
-    snowGrad.addColorStop(0.5, '#e8f3fc');
-    snowGrad.addColorStop(1, '#f7fbff');
+    snowGrad.addColorStop(0, surface.snowColorTop);
+    snowGrad.addColorStop(1, surface.snowColorBottom);
 
     ctx.beginPath();
     ctx.moveTo(corners[0].sx, corners[0].sy);
@@ -306,49 +278,40 @@ export class Rider3DRenderer {
     ctx.fillStyle = snowGrad;
     ctx.fill();
 
-    // Moving snow corduroy / speed lines along Z
     ctx.save();
-    ctx.strokeStyle = 'rgba(120, 165, 205, 0.26)';
+    ctx.strokeStyle = engine.params.snowSurface === 'ice'
+      ? 'rgba(56, 189, 248, 0.32)'
+      : 'rgba(100, 145, 185, 0.24)';
     ctx.lineWidth = 1;
 
-    // Lateral lines scrolling backward (-Z) to convey speed
     const stepZ = 0.75;
     for (let z = zMin; z <= zMax; z += stepZ) {
       const zMoved = z - this.scrollOffset * stepZ;
       if (zMoved < zMin || zMoved > zMax) continue;
       const a = this._project(vec3(-halfW, 0.002, zMoved), w, h);
       const b = this._project(vec3(halfW, 0.002, zMoved), w, h);
-      ctx.beginPath();
-      ctx.moveTo(a.sx, a.sy);
-      ctx.lineTo(b.sx, b.sy);
-      ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(a.sx, a.sy); ctx.lineTo(b.sx, b.sy); ctx.stroke();
     }
-
-    // Longitudinal lines
     for (let x = -3.0; x <= 3.0; x += 0.75) {
       const a = this._project(vec3(x, 0.002, zMin), w, h);
       const b = this._project(vec3(x, 0.002, zMax), w, h);
-      ctx.beginPath();
-      ctx.moveTo(a.sx, a.sy);
-      ctx.lineTo(b.sx, b.sy);
-      ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(a.sx, a.sy); ctx.lineTo(b.sx, b.sy); ctx.stroke();
     }
 
-    // Subtle ground shadow under rider
     const shadowCenter = this._project(vec3(engine.params.edgeAngle * 0.004, 0.005, 0), w, h);
-    ctx.fillStyle = 'rgba(20, 45, 75, 0.18)';
+    ctx.fillStyle = 'rgba(17, 24, 32, 0.18)';
     ctx.beginPath();
-    ctx.ellipse(shadowCenter.sx, shadowCenter.sy, 48, 18, 0, 0, Math.PI * 2);
+    ctx.ellipse(shadowCenter.sx, shadowCenter.sy, 46, 16, 0, 0, Math.PI * 2);
     ctx.fill();
 
-    // Carved/Skidded snow tracks immediately behind the skis/board
+    // Immediate snow track behind skis/board
     const p = engine.params;
     const trackColor = engine.catchEdgeRisk > 0.45
-      ? 'rgba(239, 68, 68, 0.5)'
+      ? 'rgba(239, 68, 68, 0.55)'
       : engine.carveQuality > 0.55
-        ? 'rgba(14, 165, 233, 0.55)'
-        : 'rgba(148, 163, 184, 0.42)';
-    const trackWidth = engine.carveQuality > 0.55 ? 2.5 : 4 + engine.skidRatio * 10;
+        ? 'rgba(14, 165, 233, 0.6)'
+        : 'rgba(230, 107, 61, 0.42)';
+    const trackWidth = engine.carveQuality > 0.55 ? 2.4 : 4 + engine.skidRatio * 10;
 
     ctx.strokeStyle = trackColor;
     ctx.lineWidth = trackWidth;
@@ -359,30 +322,20 @@ export class Rider3DRenderer {
       [-0.22, 0.22].forEach((offsetX) => {
         const start = this._project(vec3(offsetX, 0.008, -0.3), w, h);
         const end = this._project(vec3(offsetX - driftShift, 0.008, -3.2), w, h);
-        ctx.beginPath();
-        ctx.moveTo(start.sx, start.sy);
-        ctx.lineTo(end.sx, end.sy);
-        ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(start.sx, start.sy); ctx.lineTo(end.sx, end.sy); ctx.stroke();
       });
     } else {
       const start = this._project(vec3(0, 0.008, -0.4), w, h);
       const end = this._project(vec3(-driftShift, 0.008, -3.2), w, h);
-      ctx.beginPath();
-      ctx.moveTo(start.sx, start.sy);
-      ctx.lineTo(end.sx, end.sy);
-      ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(start.sx, start.sy); ctx.lineTo(end.sx, end.sy); ctx.stroke();
     }
 
     ctx.restore();
   }
 
-  _computePose(engine) {
-    const p = engine.params;
+  _computePose(p) {
     const edgeRad = p.edgeAngle * DEG2RAD;
-    const absEdge = Math.abs(p.edgeAngle);
-    const kneeFlex = p.kneeFlex; // 0..1
-
-    // Leg crouch height
+    const kneeFlex = p.kneeFlex;
     const crouchDrop = kneeFlex * 0.34;
     const hipY = 1.02 - crouchDrop;
     const kneeY = 0.52 - crouchDrop * 0.48;
@@ -392,49 +345,38 @@ export class Rider3DRenderer {
       const footL = vec3(-stanceHalf, 0.06, 0);
       const footR = vec3(stanceHalf, 0.06, 0);
 
-      // Knees bend forward (with foreAft + kneeFlex) and incline sideways (with edgeAngle)
       const kneeForward = 0.10 + kneeFlex * 0.16 + p.foreAft * 0.13;
       const kneeLeanX = Math.sin(edgeRad) * 0.36;
+      const aFrameCollapse = (p.aFrame || 0) * 0.14; // knocks knees inward toward each other
 
-      const kneeL = vec3(footL.x + kneeLeanX, kneeY, kneeForward);
-      const kneeR = vec3(footR.x + kneeLeanX, kneeY, kneeForward);
+      const kneeL = vec3(footL.x + kneeLeanX + aFrameCollapse, kneeY, kneeForward);
+      const kneeR = vec3(footR.x + kneeLeanX - aFrameCollapse, kneeY, kneeForward);
 
-      // Pelvis / Hips shift laterally with edgeAngle + weightShift
       const hipLeanX = Math.sin(edgeRad) * 0.56 + p.weightShift * 0.14;
       const hipZ = -0.05 + p.foreAft * 0.18;
       const pelvis = vec3(hipLeanX, hipY, hipZ);
 
-      // Hip Angulation: keeps upper body MORE upright over the outside ski while legs lean in
       const torsoLeanX = hipLeanX + Math.sin(edgeRad) * 0.30 - p.angulation * 0.34;
       const torsoLeanZ = hipZ + 0.10 + p.foreAft * 0.24 + kneeFlex * 0.08;
       const shoulderCenter = vec3(torsoLeanX, hipY + 0.54 - Math.abs(p.foreAft) * 0.05, torsoLeanZ);
 
-      // Shoulder width rotated by torsoRotation
       const rotYaw = p.torsoRotation * 0.62;
       const halfShoulder = 0.22;
-      const shOffsetL = rotY(vec3(-halfShoulder, 0, 0), rotYaw);
-      const shOffsetR = rotY(vec3(halfShoulder, 0, 0), rotYaw);
-
-      const shoulderL = add(shoulderCenter, shOffsetL);
-      const shoulderR = add(shoulderCenter, shOffsetR);
-
-      // Head looks slightly into turn
+      const shoulderL = add(shoulderCenter, rotY(vec3(-halfShoulder, 0, 0), rotYaw));
+      const shoulderR = add(shoulderCenter, rotY(vec3(halfShoulder, 0, 0), rotYaw));
       const head = vec3(shoulderCenter.x * 0.96, shoulderCenter.y + 0.22, shoulderCenter.z + 0.05);
 
-      // Arms forward holding ski poles
       const elbowL = add(shoulderL, rotY(vec3(-0.14, -0.22, 0.18), rotYaw));
       const elbowR = add(shoulderR, rotY(vec3(0.14, -0.22, 0.18), rotYaw));
       const handL = add(elbowL, rotY(vec3(-0.06, -0.06, 0.26), rotYaw));
       const handR = add(elbowR, rotY(vec3(0.06, -0.06, 0.26), rotYaw));
-
-      // Ski pole tips angled back
       const poleTipL = add(handL, vec3(-0.12, -0.78, -0.35));
       const poleTipR = add(handR, vec3(0.12, -0.78, -0.35));
 
       const com = vec3(
-        (pelvis.x * 0.6 + shoulderCenter.x * 0.4),
-        (pelvis.y * 0.65 + shoulderCenter.y * 0.35),
-        (pelvis.z * 0.6 + shoulderCenter.z * 0.4)
+        pelvis.x * 0.6 + shoulderCenter.x * 0.4,
+        pelvis.y * 0.65 + shoulderCenter.y * 0.35,
+        pelvis.z * 0.6 + shoulderCenter.z * 0.4
       );
 
       return {
@@ -443,10 +385,6 @@ export class Rider3DRenderer {
         poleTipL, poleTipR, com, stanceHalf,
       };
     } else {
-      // SNOWBOARD POSE
-      // Board runs along Z axis (+Z = nose, -Z = tail).
-      // Regular: left foot in front (+Z), right foot in back (-Z), chest faces +X (Right).
-      // Goofy: right foot in front (+Z), left foot in back (-Z), chest faces -X (Left).
       const isRegular = p.stance === 'regular';
       const facingSign = isRegular ? 1 : -1;
 
@@ -455,44 +393,36 @@ export class Rider3DRenderer {
       const footL = isRegular ? frontFoot : backFoot;
       const footR = isRegular ? backFoot : frontFoot;
 
-      // Board tilt lifts one side and lowers the other
       const edgeLeanX = Math.sin(edgeRad) * 0.46;
       const foreShiftZ = p.foreAft * 0.24;
 
-      // Knees bend slightly outward toward chest side (facingSign) + edgeLeanX
       const kneeBendX = facingSign * (0.08 + kneeFlex * 0.14) + edgeLeanX * 0.65;
       const kneeL = vec3(footL.x + kneeBendX, kneeY, footL.z + foreShiftZ * 0.5);
       const kneeR = vec3(footR.x + kneeBendX, kneeY, footR.z + foreShiftZ * 0.5);
 
-      // Pelvis centered between feet, shifted by edgeLeanX & foreAft & weightShift
       const hipX = edgeLeanX * 1.15 + p.weightShift * 0.16 - facingSign * kneeFlex * 0.05;
       const pelvis = vec3(hipX, hipY, foreShiftZ);
 
-      // Upper body angulation & alignment along board
       const upperX = hipX + Math.sin(edgeRad) * 0.28 - p.angulation * 0.30;
       const shoulderCenter = vec3(upperX, hipY + 0.54, foreShiftZ * 1.15);
 
-      // On snowboard, shoulders naturally align along Z axis (0.24 forward / -0.24 back), rotated by torsoRotation
       const baseYaw = isRegular ? Math.PI / 2 : -Math.PI / 2;
       const rotYaw = baseYaw + p.torsoRotation * 0.72;
       const halfShoulder = 0.23;
 
       const shoulderL = add(shoulderCenter, rotY(vec3(-halfShoulder, 0, 0), rotYaw));
       const shoulderR = add(shoulderCenter, rotY(vec3(halfShoulder, 0, 0), rotYaw));
-
-      // Head looks toward nose (+Z)
       const head = vec3(shoulderCenter.x, shoulderCenter.y + 0.22, shoulderCenter.z + 0.06);
 
-      // Arms extended along nose & tail for snowboard balance
       const elbowL = add(shoulderL, rotY(vec3(-0.24, -0.14, 0.08), rotYaw));
       const elbowR = add(shoulderR, rotY(vec3(0.24, -0.14, 0.08), rotYaw));
       const handL = add(elbowL, rotY(vec3(-0.22, -0.06, 0.08), rotYaw));
       const handR = add(elbowR, rotY(vec3(0.22, -0.06, 0.08), rotYaw));
 
       const com = vec3(
-        (pelvis.x * 0.6 + shoulderCenter.x * 0.4),
-        (pelvis.y * 0.65 + shoulderCenter.y * 0.35),
-        (pelvis.z * 0.6 + shoulderCenter.z * 0.4)
+        pelvis.x * 0.6 + shoulderCenter.x * 0.4,
+        pelvis.y * 0.65 + shoulderCenter.y * 0.35,
+        pelvis.z * 0.6 + shoulderCenter.z * 0.4
       );
 
       return {
@@ -509,47 +439,44 @@ export class Rider3DRenderer {
     const wedgeRad = (p.wedgeAngle * 0.5) * DEG2RAD;
 
     const skiSpecs = [
-      { center: pose.footL, side: -1, yaw: wedgeRad },  // left ski toes in (+yaw)
-      { center: pose.footR, side: 1, yaw: -wedgeRad },  // right ski toes in (-yaw)
+      { center: pose.footL, side: -1, yaw: wedgeRad },
+      { center: pose.footR, side: 1, yaw: -wedgeRad },
     ];
 
     const edgeGlowColor = engine.catchEdgeRisk > 0.45
       ? '#ef4444'
       : engine.carveQuality > 0.55
         ? '#0ea5e9'
-        : '#f59e0b';
+        : '#E66B3D';
 
     for (const s of skiSpecs) {
-      // For wedge (snowplow), inside edges press down slightly
-      const localEdge = p.wedgeAngle > 6
+      let localEdge = p.wedgeAngle > 6
         ? -s.side * (p.wedgeAngle * 0.55) * DEG2RAD + edgeRad * 0.5
         : edgeRad;
 
+      // A-Frame visually flattens the outside ski relative to the inside ski
+      if ((p.aFrame || 0) > 0.1 && Math.sign(edgeRad) === -s.side) {
+        localEdge *= (1 - p.aFrame * 0.45);
+      }
+
       const halfW = 0.055;
       const halfL = 0.82;
-      const ptsLocal = [
+      const ptsWorld = [
         vec3(-halfW, 0, -halfL),
         vec3(halfW, 0, -halfL),
         vec3(halfW * 1.15, 0, halfL * 0.85),
-        vec3(0, 0.07, halfL + 0.10), // upturned ski tip
+        vec3(0, 0.07, halfL + 0.10),
         vec3(-halfW * 1.15, 0, halfL * 0.85),
-      ];
-
-      const ptsWorld = ptsLocal.map((pt) => {
-        let q = rotZ(pt, -localEdge); // roll onto edge
-        q = rotY(q, s.yaw);
-        return add(q, vec3(s.center.x, 0.035, s.center.z));
-      });
+      ].map((pt) => add(rotY(rotZ(pt, -localEdge), s.yaw), vec3(s.center.x, 0.035, s.center.z)));
 
       primitives.push({
         type: 'poly',
         points: ptsWorld,
-        fill: s.side < 0 ? '#1e3a8a' : '#1d4ed8',
+        fill: '#1f3142',
         stroke: Math.abs(localEdge) > 0.14 ? edgeGlowColor : '#94a3b8',
-        lineWidth: Math.abs(localEdge) > 0.14 ? 2.4 : 1.2,
+        lineWidth: Math.abs(localEdge) > 0.14 ? 2.5 : 1.2,
       });
 
-      // Binding plate
       const bindLocal = [
         vec3(-0.045, 0.02, -0.15),
         vec3(0.045, 0.02, -0.15),
@@ -557,13 +484,7 @@ export class Rider3DRenderer {
         vec3(-0.045, 0.02, 0.15),
       ].map((pt) => add(rotY(rotZ(pt, -localEdge), s.yaw), vec3(s.center.x, 0.035, s.center.z)));
 
-      primitives.push({
-        type: 'poly',
-        points: bindLocal,
-        fill: '#0f172a',
-        stroke: '#38bdf8',
-        lineWidth: 1,
-      });
+      primitives.push({ type: 'poly', points: bindLocal, fill: '#111820', stroke: '#E66B3D', lineWidth: 1 });
     }
   }
 
@@ -578,127 +499,135 @@ export class Rider3DRenderer {
       ? '#ef4444'
       : engine.carveQuality > 0.55
         ? '#0ea5e9'
-        : '#f59e0b';
+        : '#E66B3D';
 
-    const ptsLocal = [
-      vec3(0, 0.075, -halfL - 0.10),        // tail tip upturned
+    const liftY = 0.04 + Math.abs(Math.sin(edgeRad)) * halfW * 0.65;
+    const ptsWorld = [
+      vec3(0, 0.075, -halfL - 0.10),
       vec3(halfW, 0.01, -halfL * 0.78),
-      vec3(waistW, 0, 0),                   // sidecut waist
+      vec3(waistW, 0, 0),
       vec3(halfW, 0.01, halfL * 0.78),
-      vec3(0, 0.085, halfL + 0.12),         // nose tip upturned
+      vec3(0, 0.085, halfL + 0.12),
       vec3(-halfW, 0.01, halfL * 0.78),
       vec3(-waistW, 0, 0),
       vec3(-halfW, 0.01, -halfL * 0.78),
-    ];
-
-    const ptsWorld = ptsLocal.map((pt) => {
-      const q = rotZ(pt, -edgeRad);
-      return add(q, vec3(0, 0.04 + Math.abs(Math.sin(edgeRad)) * halfW * 0.65, 0));
-    });
+    ].map((pt) => add(rotZ(pt, -edgeRad), vec3(0, liftY, 0)));
 
     primitives.push({
       type: 'poly',
       points: ptsWorld,
-      fill: '#0f172a',
+      fill: '#111820',
       stroke: Math.abs(p.edgeAngle) > 8 ? edgeGlowColor : '#38bdf8',
       lineWidth: Math.abs(p.edgeAngle) > 8 ? 2.8 : 1.5,
     });
 
-    // Graphic accent stripe on board nose so learner clearly sees front vs tail
-    const stripeLocal = [
+    const stripeWorld = [
       vec3(-0.07, 0.012, 0.25),
       vec3(0.07, 0.012, 0.25),
       vec3(0.05, 0.035, 0.70),
       vec3(-0.05, 0.035, 0.70),
-    ].map((pt) => add(rotZ(pt, -edgeRad), vec3(0, 0.04 + Math.abs(Math.sin(edgeRad)) * halfW * 0.65, 0)));
+    ].map((pt) => add(rotZ(pt, -edgeRad), vec3(0, liftY, 0)));
 
-    primitives.push({
-      type: 'poly',
-      points: stripeLocal,
-      fill: '#f97316',
-      stroke: null,
-    });
+    primitives.push({ type: 'poly', points: stripeWorld, fill: '#E66B3D', stroke: null });
   }
 
-  _buildHuman(primitives, engine, pose) {
-    const p = engine.params;
-    const pantsColor = '#1e293b';
-    const jacketColor = p.discipline === 'ski' ? '#e11d48' : '#0284c7';
-    const jacketAccent = p.discipline === 'ski' ? '#fb7185' : '#38bdf8';
-    const bootColor = '#0f172a';
+  _buildHuman(primitives, p, pose, opts = {}) {
+    const isGhost = !!opts.ghost;
+    const isSkel = !!opts.skeleton;
 
-    // Boots
+    const hipL = add(pose.pelvis, vec3(p.discipline === 'ski' ? -0.10 : 0, 0, p.discipline === 'ski' ? 0 : (pose.isRegular ? 0.10 : -0.10)));
+    const hipR = add(pose.pelvis, vec3(p.discipline === 'ski' ? 0.10 : 0, 0, p.discipline === 'ski' ? 0 : (pose.isRegular ? -0.10 : 0.10)));
+
+    if (isGhost) {
+      // Translucent emerald Ghost Rider (Correct Pose reference)
+      const gc = 'rgba(16, 185, 129, 0.36)';
+      const gs = 'rgba(52, 211, 153, 0.75)';
+      primitives.push({ type: 'capsule', a: pose.footL, b: pose.kneeL, radius: 0.042, color: gc, bias: 0.05 });
+      primitives.push({ type: 'capsule', a: pose.footR, b: pose.kneeR, radius: 0.042, color: gc, bias: 0.05 });
+      primitives.push({ type: 'capsule', a: pose.kneeL, b: hipL, radius: 0.052, color: gc, bias: 0.05 });
+      primitives.push({ type: 'capsule', a: pose.kneeR, b: hipR, radius: 0.052, color: gc, bias: 0.05 });
+      primitives.push({ type: 'capsule', a: pose.pelvis, b: pose.shoulderCenter, radius: 0.088, color: gc, bias: 0.05 });
+      primitives.push({ type: 'capsule', a: pose.shoulderL, b: pose.shoulderR, radius: 0.055, color: gc, bias: 0.05 });
+      primitives.push({ type: 'sphere', c: pose.head, radius: 0.11, color: gc, stroke: gs, bias: 0.05 });
+      primitives.push({ type: 'sphere', c: pose.com, radius: 0.05, color: '#10b981', stroke: '#ecfdf5', bias: -0.25 });
+      return;
+    }
+
+    if (isSkel) {
+      // Skeleton Layer Mode
+      const bone = '#DCE8ED';
+      const joint = '#E66B3D';
+      primitives.push({ type: 'capsule', a: pose.footL, b: pose.kneeL, radius: 0.024, color: bone });
+      primitives.push({ type: 'capsule', a: pose.footR, b: pose.kneeR, radius: 0.024, color: bone });
+      primitives.push({ type: 'capsule', a: pose.kneeL, b: hipL, radius: 0.028, color: bone });
+      primitives.push({ type: 'capsule', a: pose.kneeR, b: hipR, radius: 0.028, color: bone });
+      primitives.push({ type: 'capsule', a: hipL, b: hipR, radius: 0.032, color: '#38bdf8' });
+      primitives.push({ type: 'capsule', a: pose.pelvis, b: pose.shoulderCenter, radius: 0.034, color: '#38bdf8' });
+      primitives.push({ type: 'capsule', a: pose.shoulderL, b: pose.shoulderR, radius: 0.028, color: bone });
+      primitives.push({ type: 'capsule', a: pose.shoulderL, b: pose.elbowL, radius: 0.02, color: bone });
+      primitives.push({ type: 'capsule', a: pose.elbowL, b: pose.handL, radius: 0.018, color: bone });
+      primitives.push({ type: 'capsule', a: pose.shoulderR, b: pose.elbowR, radius: 0.02, color: bone });
+      primitives.push({ type: 'capsule', a: pose.elbowR, b: pose.handR, radius: 0.018, color: bone });
+      [pose.footL, pose.footR, pose.kneeL, pose.kneeR, pose.pelvis, pose.shoulderL, pose.shoulderR, pose.elbowL, pose.elbowR].forEach((j) => {
+        primitives.push({ type: 'sphere', c: j, radius: 0.044, color: joint, stroke: '#111820' });
+      });
+      primitives.push({ type: 'sphere', c: pose.head, radius: 0.11, color: 'rgba(220,232,237,0.35)', stroke: bone });
+      return;
+    }
+
+    // Standard Alpine Suit & Equipment Layer
+    const pantsColor = '#1e293b';
+    const jacketColor = p.discipline === 'ski' ? '#E66B3D' : '#0284c7';
+    const jacketAccent = p.discipline === 'ski' ? '#fb923c' : '#38bdf8';
+    const bootColor = '#111820';
+
     primitives.push({ type: 'capsule', a: pose.footL, b: add(pose.footL, vec3(0, 0.14, 0.05)), radius: 0.055, color: bootColor, outline: '#475569' });
     primitives.push({ type: 'capsule', a: pose.footR, b: add(pose.footR, vec3(0, 0.14, 0.05)), radius: 0.055, color: bootColor, outline: '#475569' });
 
-    // Shins
-    primitives.push({ type: 'capsule', a: add(pose.footL, vec3(0, 0.08, 0)), b: pose.kneeL, radius: 0.058, color: pantsColor, outline: '#0f172a' });
-    primitives.push({ type: 'capsule', a: add(pose.footR, vec3(0, 0.08, 0)), b: pose.kneeR, radius: 0.058, color: pantsColor, outline: '#0f172a' });
+    primitives.push({ type: 'capsule', a: add(pose.footL, vec3(0, 0.08, 0)), b: pose.kneeL, radius: 0.058, color: pantsColor, outline: '#111820' });
+    primitives.push({ type: 'capsule', a: add(pose.footR, vec3(0, 0.08, 0)), b: pose.kneeR, radius: 0.058, color: pantsColor, outline: '#111820' });
 
-    // Thighs
-    const hipL = add(pose.pelvis, vec3(p.discipline === 'ski' ? -0.10 : 0, 0, p.discipline === 'ski' ? 0 : (pose.isRegular ? 0.10 : -0.10)));
-    const hipR = add(pose.pelvis, vec3(p.discipline === 'ski' ? 0.10 : 0, 0, p.discipline === 'ski' ? 0 : (pose.isRegular ? -0.10 : 0.10)));
-    primitives.push({ type: 'capsule', a: pose.kneeL, b: hipL, radius: 0.072, color: pantsColor, outline: '#0f172a' });
-    primitives.push({ type: 'capsule', a: pose.kneeR, b: hipR, radius: 0.072, color: pantsColor, outline: '#0f172a' });
+    primitives.push({ type: 'capsule', a: pose.kneeL, b: hipL, radius: 0.072, color: pantsColor, outline: '#111820' });
+    primitives.push({ type: 'capsule', a: pose.kneeR, b: hipR, radius: 0.072, color: pantsColor, outline: '#111820' });
 
-    // Knee joint indicators (helps learners see knee flexion clearly)
-    primitives.push({ type: 'sphere', c: pose.kneeL, radius: 0.052, color: '#38bdf8', stroke: '#0f172a' });
-    primitives.push({ type: 'sphere', c: pose.kneeR, radius: 0.052, color: '#38bdf8', stroke: '#0f172a' });
+    primitives.push({ type: 'sphere', c: pose.kneeL, radius: 0.05, color: '#38bdf8', stroke: '#111820' });
+    primitives.push({ type: 'sphere', c: pose.kneeR, radius: 0.05, color: '#38bdf8', stroke: '#111820' });
 
-    // Pelvis / Hips
-    primitives.push({ type: 'capsule', a: hipL, b: hipR, radius: 0.088, color: '#334155', outline: '#0f172a' });
+    primitives.push({ type: 'capsule', a: hipL, b: hipR, radius: 0.088, color: '#263747', outline: '#111820' });
+    primitives.push({ type: 'poly', points: [hipL, hipR, pose.shoulderR, pose.shoulderL], fill: jacketColor, stroke: jacketAccent, lineWidth: 1.4 });
+    primitives.push({ type: 'capsule', a: pose.pelvis, b: pose.shoulderCenter, radius: 0.115, color: jacketColor, outline: '#111820' });
+    primitives.push({ type: 'capsule', a: pose.shoulderL, b: pose.shoulderR, radius: 0.075, color: jacketColor, outline: '#111820' });
 
-    // Torso (Jacket)
-    primitives.push({
-      type: 'poly',
-      points: [hipL, hipR, pose.shoulderR, pose.shoulderL],
-      fill: jacketColor,
-      stroke: jacketAccent,
-      lineWidth: 1.5,
-    });
-    // Spine volume capsule
-    primitives.push({ type: 'capsule', a: pose.pelvis, b: pose.shoulderCenter, radius: 0.115, color: jacketColor, outline: '#0f172a' });
+    primitives.push({ type: 'capsule', a: pose.shoulderL, b: pose.elbowL, radius: 0.052, color: jacketColor, outline: '#111820' });
+    primitives.push({ type: 'capsule', a: pose.elbowL, b: pose.handL, radius: 0.044, color: jacketAccent, outline: '#111820' });
+    primitives.push({ type: 'capsule', a: pose.shoulderR, b: pose.elbowR, radius: 0.052, color: jacketColor, outline: '#111820' });
+    primitives.push({ type: 'capsule', a: pose.elbowR, b: pose.handR, radius: 0.044, color: jacketAccent, outline: '#111820' });
 
-    // Shoulders bar
-    primitives.push({ type: 'capsule', a: pose.shoulderL, b: pose.shoulderR, radius: 0.075, color: jacketColor, outline: '#0f172a' });
+    primitives.push({ type: 'sphere', c: pose.handL, radius: 0.048, color: '#111820', stroke: '#94a3b8' });
+    primitives.push({ type: 'sphere', c: pose.handR, radius: 0.048, color: '#111820', stroke: '#94a3b8' });
 
-    // Arms
-    primitives.push({ type: 'capsule', a: pose.shoulderL, b: pose.elbowL, radius: 0.052, color: jacketColor, outline: '#0f172a' });
-    primitives.push({ type: 'capsule', a: pose.elbowL, b: pose.handL, radius: 0.044, color: jacketAccent, outline: '#0f172a' });
-    primitives.push({ type: 'capsule', a: pose.shoulderR, b: pose.elbowR, radius: 0.052, color: jacketColor, outline: '#0f172a' });
-    primitives.push({ type: 'capsule', a: pose.elbowR, b: pose.handR, radius: 0.044, color: jacketAccent, outline: '#0f172a' });
-
-    // Gloves
-    primitives.push({ type: 'sphere', c: pose.handL, radius: 0.048, color: '#0f172a', stroke: '#94a3b8' });
-    primitives.push({ type: 'sphere', c: pose.handR, radius: 0.048, color: '#0f172a', stroke: '#94a3b8' });
-
-    // Ski poles (Ski mode only)
     if (p.discipline === 'ski') {
-      primitives.push({ type: 'capsule', a: pose.handL, b: pose.poleTipL, radius: 0.012, color: '#cbd5e1' });
-      primitives.push({ type: 'capsule', a: pose.handR, b: pose.poleTipR, radius: 0.012, color: '#cbd5e1' });
+      primitives.push({ type: 'capsule', a: pose.handL, b: pose.poleTipL, radius: 0.012, color: '#DCE8ED' });
+      primitives.push({ type: 'capsule', a: pose.handR, b: pose.poleTipR, radius: 0.012, color: '#DCE8ED' });
     }
 
-    // Head (Helmet + Goggles)
-    primitives.push({ type: 'sphere', c: pose.head, radius: 0.125, color: '#f8fafc', stroke: '#0f172a' });
+    primitives.push({ type: 'sphere', c: pose.head, radius: 0.125, color: '#DCE8ED', stroke: '#111820' });
     const gogglePos = add(pose.head, vec3(0, 0.01, 0.095));
-    primitives.push({ type: 'sphere', c: gogglePos, radius: 0.068, color: '#f97316', stroke: '#0f172a', bias: -0.05 });
+    primitives.push({ type: 'sphere', c: gogglePos, radius: 0.068, color: '#E66B3D', stroke: '#111820', bias: -0.05 });
   }
 
   _buildForceVectors(primitives, engine, pose) {
     const p = engine.params;
-    // 1. Center of Mass (CoM) glowing orb + plumb line to snow
     primitives.push({ type: 'sphere', c: pose.com, radius: 0.065, color: '#facc15', stroke: '#713f12', bias: -0.2 });
 
-    const comGround = vec3(pose.com.x, 0.02, pose.com.z);
     primitives.push({
       type: 'arrow',
       a: pose.com,
-      b: comGround,
+      b: vec3(pose.com.x, 0.02, pose.com.z),
       color: '#eab308',
-      label: 'Trọng tâm (CoM)',
+      label: 'CoM',
     });
 
-    // 2. Edge Carving / Centripetal Force Vector
     if (Math.abs(p.edgeAngle) > 8) {
       const dir = Math.sign(p.edgeAngle);
       const mag = Math.min(0.95, 0.25 + engine.edgeGrip * 0.7);
@@ -706,8 +635,8 @@ export class Rider3DRenderer {
         type: 'arrow',
         a: vec3(0, 0.06, 0),
         b: vec3(dir * mag, 0.06, 0),
-        color: engine.carveQuality > 0.55 ? '#0ea5e9' : '#f97316',
-        label: engine.carveQuality > 0.55 ? 'Lực cắt cạnh' : 'Lực rẽ',
+        color: engine.carveQuality > 0.55 ? '#0ea5e9' : '#E66B3D',
+        label: engine.carveQuality > 0.55 ? 'Lực Carving' : 'Lực cạnh',
       });
     }
   }
@@ -717,10 +646,7 @@ export class Rider3DRenderer {
     ctx.strokeStyle = color;
     ctx.fillStyle = color;
     ctx.lineWidth = 2.6;
-    ctx.beginPath();
-    ctx.moveTo(a.sx, a.sy);
-    ctx.lineTo(b.sx, b.sy);
-    ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(a.sx, a.sy); ctx.lineTo(b.sx, b.sy); ctx.stroke();
 
     const angle = Math.atan2(b.sy - a.sy, b.sx - a.sx);
     const headLen = 9;
@@ -732,8 +658,8 @@ export class Rider3DRenderer {
     ctx.fill();
 
     if (label) {
-      ctx.font = '600 11px system-ui, -apple-system, sans-serif';
-      ctx.fillStyle = '#0f172a';
+      ctx.font = '700 11px system-ui, sans-serif';
+      ctx.fillStyle = '#111820';
       ctx.fillText(label, b.sx + 7, b.sy + 4);
       ctx.fillStyle = color;
       ctx.fillText(label, b.sx + 6, b.sy + 3);
@@ -745,7 +671,6 @@ export class Rider3DRenderer {
     if (engine.snowParticles.length === 0) return;
     ctx.save();
     for (const pt of engine.snowParticles) {
-      // Transform particle relative to rider
       const relX = (pt.x - engine.x) * 0.45;
       const relZ = (pt.y - engine.y) * 0.45 - 0.4;
       const proj = this._project(vec3(relX, pt.z * 0.55, relZ), w, h);
@@ -759,20 +684,27 @@ export class Rider3DRenderer {
 
   _drawOverlayHUD(ctx, w, h, engine) {
     ctx.save();
-    // Top-left active edge pill
-    const badgeText = engine.activeEdgeLabel;
-    ctx.font = '600 12px system-ui, -apple-system, sans-serif';
+    // Top-left active edge & phase pill
+    const badgeText = `${engine.activeEdgeLabel}  ·  ${engine.turnPhase.name}`;
+    ctx.font = '600 11.5px system-ui, sans-serif';
     const tw = ctx.measureText(badgeText).width;
-    ctx.fillStyle = 'rgba(15, 23, 42, 0.72)';
-    this._roundRect(ctx, 12, 12, tw + 24, 28, 8);
+    ctx.fillStyle = 'rgba(17, 24, 32, 0.80)';
+    this._roundRect(ctx, 12, 12, tw + 22, 26, 7);
     ctx.fill();
-    ctx.fillStyle = '#e2e8f0';
-    ctx.fillText(badgeText, 24, 30);
+    ctx.fillStyle = '#DCE8ED';
+    ctx.fillText(badgeText, 23, 29);
 
-    // Bottom-left hint
-    ctx.font = '500 11px system-ui, -apple-system, sans-serif';
-    ctx.fillStyle = 'rgba(15, 23, 42, 0.65)';
-    ctx.fillText('Kéo chuột để xoay mô hình 3D 360°', 14, h - 12);
+    if (this.showGhost && this.ghostParams) {
+      ctx.fillStyle = 'rgba(16, 185, 129, 0.22)';
+      this._roundRect(ctx, 12, 44, 215, 24, 6);
+      ctx.fill();
+      ctx.fillStyle = '#6ee7b7';
+      ctx.fillText('● Ghost Xanh = Tư thế chuẩn', 20, 60);
+    }
+
+    ctx.font = '500 11px system-ui, sans-serif';
+    ctx.fillStyle = 'rgba(17, 24, 32, 0.72)';
+    ctx.fillText('Kéo chuột xoay 360° · Góc nhìn đa chiều', 14, h - 12);
     ctx.restore();
   }
 

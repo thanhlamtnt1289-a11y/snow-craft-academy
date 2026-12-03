@@ -1,26 +1,49 @@
 /**
- * SnowCraft Physics & Biomechanics Engine
- * Models how body posture (fore/aft balance, edge angle, weight shift,
- * hip angulation, knee flexion, torso rotation, snowplow wedge) affects
- * ski/snowboard snow interaction, turn radius, speed, and trajectory.
+ * ALPINE LAB 3D — Physics & Biomechanics Engine
+ * Educational physics model connecting body posture, edge angle,
+ * snow surface conditions, turn phases, and resulting sliding trajectory.
+ *
+ * Assumptions & Limitations:
+ * - Uses simplified rigid-body planar slope dynamics with parametric sidecut
+ *   carving radius and drift-angle skidding friction.
+ * - Speed, G-force, and edge pressure are simulated educational estimates,
+ *   not lab-calibrated sensor measurements.
  */
+
+import { getSnowSurface } from './terrainEngine.js';
 
 const DEG2RAD = Math.PI / 180;
 const RAD2DEG = 180 / Math.PI;
 const GRAVITY = 9.81;
 
+export const PHYSICS_ASSUMPTIONS = [
+  'Mô hình vật lý phẳng trên mặt dốc đều với hệ số ma sát và độ bám ước lượng theo 5 loại mặt tuyết.',
+  'Bán kính cua ước tính theo hình học sidecut ván kết hợp góc nghiêng cạnh (Edge Angle) và áp lực trước/sau.',
+  'Các chỉ số Tốc độ, Lực ly tâm (G) và Độ bám cạnh là giá trị mô phỏng phục vụ học tập — không thay thế huấn luyện viên thực tế.',
+];
+
+export const TURN_PHASES = {
+  transition: { id: 'transition', name: 'Transition (Chuyển cạnh)', color: '#94a3b8' },
+  initiation: { id: 'initiation', name: 'Initiation (Khởi tạo cua)', color: '#38bdf8' },
+  engagement: { id: 'engagement', name: 'Edge Engagement (Ăn cạnh)', color: '#10b981' },
+  apex: { id: 'apex', name: 'Apex (Đỉnh cua · Lực lớn nhất)', color: '#E66B3D' },
+  completion: { id: 'completion', name: 'Completion (Hoàn thành cua)', color: '#a78bfa' },
+};
+
 export function createInitialParams(discipline = 'ski') {
   return {
-    discipline,          // 'ski' | 'snowboard'
-    stance: 'regular',   // 'regular' (left foot front) | 'goofy' (right foot front)
-    slopeAngle: 18,      // degrees: 12 (green), 22 (blue), 34 (black)
-    foreAft: 0.25,       // -1 (backseat) to +1 (forward pressure on shins/nose)
-    edgeAngle: 0,        // -65 to +65 deg (negative = left turn, positive = right turn)
-    weightShift: 0,      // -1 (left) to +1 (right)
-    angulation: 0,       // -1 to +1 (hip angulation counter-balancing upper body)
-    kneeFlex: 0.55,      // 0 (stiff straight legs) to 1 (deep athletic crouch)
-    torsoRotation: 0,    // -1 (rotate left) to +1 (rotate right)
-    wedgeAngle: 0,       // 0 to 35 deg (ski snowplow / pizza angle)
+    discipline,             // 'ski' | 'snowboard'
+    stance: 'regular',      // 'regular' | 'goofy'
+    snowSurface: 'groomed', // 'groomed' | 'powder' | 'hardpack' | 'ice' | 'wet'
+    slopeAngle: 18,         // degrees: 12..38
+    foreAft: 0.25,          // -1 (backseat) to +1 (nose pressure)
+    edgeAngle: 0,           // -65 to +65 deg
+    weightShift: 0,         // -1 (left) to +1 (right)
+    angulation: 0,          // -1 to +1
+    kneeFlex: 0.55,         // 0 (stiff) to 1 (deep flex)
+    torsoRotation: 0,       // -1 to +1
+    wedgeAngle: 0,          // 0 to 35 deg (ski snowplow)
+    aFrame: 0,              // 0 to 1 (ski A-frame knee collapse error)
   };
 }
 
@@ -31,103 +54,129 @@ export class SnowPhysicsEngine {
   }
 
   reset() {
-    this.x = 0;                // lateral position on slope (meters), 0 = center
-    this.y = 0;                // downhill distance (meters)
-    this.heading = 0;          // radians, 0 = straight down fall line (+Y), + = right (+X), - = left (-X)
-    this.velocityAngle = 0;    // actual travel direction (differs from heading when skidding/drifting)
-    this.speed = 4.5;          // m/s
+    this.x = 0;
+    this.y = 0;
+    this.heading = 0;
+    this.velocityAngle = 0;
+    this.driftAngleDeg = 0;
+    this.speed = 4.5;
     this.turnRadius = Infinity;
-    this.angularVelocity = 0;  // rad/s
+    this.angularVelocity = 0;
     this.edgeGrip = 0.5;
+    this.edgePressureRel = 0.5;
     this.skidRatio = 0.1;
     this.carveQuality = 0.0;
     this.catchEdgeRisk = 0.0;
     this.backseatRisk = 0.0;
     this.gForce = 1.0;
-    this.activeEdgeLabel = 'Mặt phẳng ván (Flat Base)';
+    this.turnPhase = TURN_PHASES.transition;
+    this.activeEdgeLabel = 'Đế phẳng (Flat Base)';
+    this.prevAbsEdge = 0;
     this.trail = [];
     this.snowParticles = [];
     this.time = 0;
     this.trailTimer = 0;
-    this.diagnostics = {
-      status: 'normal',
-      title: 'Sẵn sàng trượt',
-      summary: 'Điều chỉnh tư thế cơ thể hoặc chọn một bài học để xem quỹ đạo trượt.',
-      causeEffect: [],
-    };
   }
 
   setParams(partial) {
     Object.assign(this.params, partial);
   }
 
-  /**
-   * Advance simulation by dt seconds
-   */
+  getSnapshot() {
+    return {
+      time: this.time,
+      x: this.x,
+      y: this.y,
+      heading: this.heading,
+      velocityAngle: this.velocityAngle,
+      driftAngleDeg: this.driftAngleDeg,
+      speed: this.speed,
+      turnRadius: this.turnRadius,
+      angularVelocity: this.angularVelocity,
+      edgeGrip: this.edgeGrip,
+      edgePressureRel: this.edgePressureRel,
+      skidRatio: this.skidRatio,
+      carveQuality: this.carveQuality,
+      catchEdgeRisk: this.catchEdgeRisk,
+      backseatRisk: this.backseatRisk,
+      gForce: this.gForce,
+      turnPhase: this.turnPhase,
+      activeEdgeLabel: this.activeEdgeLabel,
+      params: { ...this.params },
+      trailLength: this.trail.length,
+    };
+  }
+
+  applySnapshot(snap) {
+    this.time = snap.time;
+    this.x = snap.x;
+    this.y = snap.y;
+    this.heading = snap.heading;
+    this.velocityAngle = snap.velocityAngle;
+    this.driftAngleDeg = snap.driftAngleDeg;
+    this.speed = snap.speed;
+    this.turnRadius = snap.turnRadius;
+    this.angularVelocity = snap.angularVelocity;
+    this.edgeGrip = snap.edgeGrip;
+    this.edgePressureRel = snap.edgePressureRel;
+    this.skidRatio = snap.skidRatio;
+    this.carveQuality = snap.carveQuality;
+    this.catchEdgeRisk = snap.catchEdgeRisk;
+    this.backseatRisk = snap.backseatRisk;
+    this.gForce = snap.gForce;
+    this.turnPhase = snap.turnPhase;
+    this.activeEdgeLabel = snap.activeEdgeLabel;
+    this.params = { ...snap.params };
+  }
+
   step(dt) {
     const clampedDt = Math.min(dt, 0.05);
     this.time += clampedDt;
 
     const p = this.params;
+    const surface = getSnowSurface(p.snowSurface);
     const slopeRad = p.slopeAngle * DEG2RAD;
     const absEdge = Math.abs(p.edgeAngle);
     const edgeSign = Math.sign(p.edgeAngle);
 
     // 1. Biomechanical quality factors
-    // Optimal fore-aft is +0.15 to +0.55 (forward shin pressure engages tip/nose)
+    // Powder prefers slightly more centered/slightly back balance; groomed/ice prefer +0.25..+0.45
+    const idealForeAft = p.snowSurface === 'powder' ? 0.05 : 0.32;
+    const foreAftDiff = p.foreAft - idealForeAft;
     const foreAftFactor = p.foreAft >= -0.1
-      ? 1.0 - Math.max(0, p.foreAft - 0.6) * 0.45
-      : Math.max(0.25, 1.0 + p.foreAft * 0.85); // leaning back drastically loses front edge bite
+      ? Math.max(0.55, 1.0 - Math.max(0, foreAftDiff - 0.3) * 0.45)
+      : Math.max(0.22, 1.0 + p.foreAft * 0.85);
 
-    this.backseatRisk = p.foreAft < -0.25 ? Math.min(1, (-p.foreAft - 0.25) / 0.65) : 0;
+    this.backseatRisk = p.foreAft < -0.22 ? Math.min(1, (-p.foreAft - 0.22) / 0.65) : 0;
 
-    // Optimal knee flexion is 0.40 to 0.78
-    const kneeFactor = 1.0 - Math.abs(p.kneeFlex - 0.58) * 0.65;
+    // Knee flexion factor
+    const kneeFactor = Math.max(0.35, 1.0 - Math.abs(p.kneeFlex - 0.58) * 0.65);
 
-    // Hip angulation alignment: good when angulation supports the edge angle
-    // (hips shift inside the turn while torso stays stacked over outside edge)
+    // A-frame penalty (Ski only: inside knee collapses, outside ski loses edge angle)
+    const aFramePenalty = p.discipline === 'ski' ? (1.0 - (p.aFrame || 0) * 0.45) : 1.0;
+
+    // Hip angulation alignment
     const angulationSupport = absEdge > 8
-      ? Math.max(0, 1.0 - Math.abs(p.angulation - edgeSign * Math.min(1, absEdge / 50)) * 0.45)
+      ? Math.max(0.4, 1.0 - Math.abs(p.angulation - edgeSign * Math.min(1, absEdge / 50)) * 0.45)
       : 1.0;
 
     // Weight distribution alignment
-    // In Ski: turning right (edgeSign > 0) requires pressing the OUTSIDE (left) ski (weightShift < 0) OR
-    // in intuitive slider terms: let's define weightShift as "outside ski pressure / turn commitment":
-    // To keep controls crystal clear for learners:
-    // weightShift < 0 = dồn trọng tâm sang TRÁI, weightShift > 0 = dồn trọng tâm sang PHẢI.
-    // On Ski: to turn RIGHT (edgeAngle > 0, tilting skis onto left edges -> wait: let's check ski mechanics!).
-    // Ski mechanics fact check:
-    // - To turn LEFT (heading goes negative / left), skis tilt onto their RIGHT edges (inside of left turn = left side of skier).
-    //   Wait: if you face downhill, your LEFT is -X, your RIGHT is +X.
-    //   To turn RIGHT (+X), you lean your body/knees RIGHT (+X), so skis tilt onto their RIGHT edges, and your OUTSIDE ski is your LEFT ski!
-    //   Even though your CoM moves inside (right), you pressure the OUTSIDE (left) ski firmly into the snow!
-    //   Meanwhile, on Snowboard: to turn RIGHT (+X), you incline your body RIGHT (+X) onto the edge facing the right side of the board.
-    //   To make the simulator both physically accurate and intuitive:
-    //   - edgeAngle > 0 = nghiêng cạnh sang PHẢI (rẽ phải)
-    //   - edgeAngle < 0 = nghiêng cạnh sang TRÁI (rẽ trái)
-    //   - weightShift: -1 = chân trái, +1 = chân phải.
-    //     For Ski turning right (edgeAngle > 0), pressing outside (left) ski (weightShift < 0) gives MAX grip!
-    //     Pressing inside ski (weightShift > 0) causes inside-ski slip (reduced grip).
-    //     For Snowboard, shifting weight slightly toward the nose (foreAft > 0) initiates turn; lateral weightShift aligns with edgeAngle.
-
     let weightSupport = 1.0;
     if (p.discipline === 'ski') {
       if (absEdge > 6 || p.wedgeAngle > 5) {
-        // Outside ski is opposite to turn direction
         const idealOutsideWeight = -edgeSign * Math.min(1, (absEdge + p.wedgeAngle) / 45);
-        const alignment = 1.0 - Math.abs(p.weightShift - idealOutsideWeight) * 0.35;
-        weightSupport = Math.max(0.45, Math.min(1.15, alignment));
+        const alignment = 1.0 - Math.abs(p.weightShift - idealOutsideWeight) * 0.38;
+        weightSupport = Math.max(0.42, Math.min(1.15, alignment));
       }
     } else {
-      // Snowboard: CoM moves toward active edge
       if (absEdge > 6) {
         const idealWeight = edgeSign * Math.min(1, absEdge / 50);
         const alignment = 1.0 - Math.abs(p.weightShift - idealWeight) * 0.35;
-        weightSupport = Math.max(0.45, Math.min(1.15, alignment));
+        weightSupport = Math.max(0.42, Math.min(1.15, alignment));
       }
     }
 
-    // 2. Active Edge Label (for UI readout)
+    // 2. Active Edge Label
     if (p.discipline === 'ski') {
       if (p.wedgeAngle > 8) {
         this.activeEdgeLabel = `Cạnh trong chữ V (${Math.round(p.wedgeAngle)}°)`;
@@ -139,65 +188,52 @@ export class SnowPhysicsEngine {
         this.activeEdgeLabel = `Cạnh trái (${Math.round(absEdge)}°) · Trụ chân phải`;
       }
     } else {
-      // Snowboard: Regular = left foot forward (facing right/+X side of board -> toeside = right/+X, heelside = left/-X)
-      // Wait: if facing downhill, regular stance has left foot in front, chest faces RIGHT (+X).
-      // So leaning toward chest (+X, edgeSign > 0) is TOESIDE (cạnh mũi chân), leaning toward back (-X, edgeSign < 0) is HEELSIDE (cạnh gót chân)!
-      // For Goofy (right foot forward), chest faces LEFT (-X), so edgeSign < 0 is TOESIDE, edgeSign > 0 is HEELSIDE.
       if (absEdge < 5) {
         this.activeEdgeLabel = 'Đế phẳng (Flat Base)';
       } else {
         const isToeside = (p.stance === 'regular' && edgeSign > 0) || (p.stance === 'goofy' && edgeSign < 0);
         this.activeEdgeLabel = isToeside
-          ? `Cạnh mũi chân - Toeside (${Math.round(absEdge)}°)`
-          : `Cạnh gót chân - Heelside (${Math.round(absEdge)}°)`;
+          ? `Toeside · Cạnh mũi chân (${Math.round(absEdge)}°)`
+          : `Heelside · Cạnh gót chân (${Math.round(absEdge)}°)`;
       }
     }
 
-    // 3. Edge Grip & Carve Quality
-    const rawGrip = Math.sin(absEdge * DEG2RAD) * 1.15;
-    this.edgeGrip = Math.max(0.05, Math.min(1.0, rawGrip * foreAftFactor * kneeFactor * angulationSupport * weightSupport));
+    // 3. Edge Grip, Relative Edge Pressure & Carve Quality
+    const rawGrip = Math.sin(absEdge * DEG2RAD) * 1.18 * surface.gripMod;
+    this.edgeGrip = Math.max(
+      0.04,
+      Math.min(1.0, rawGrip * foreAftFactor * kneeFactor * angulationSupport * weightSupport * aFramePenalty)
+    );
 
-    // Carve quality is high when edgeAngle >= 22 deg, wedge is low, foreAft is balanced, and torso isn't wildly counter-rotating
     const wedgePenalty = p.discipline === 'ski' ? Math.max(0, 1 - p.wedgeAngle / 14) : 1.0;
     const rawCarve = absEdge > 14
-      ? Math.min(1, (absEdge - 12) / 36) * foreAftFactor * kneeFactor * angulationSupport * weightSupport * wedgePenalty
+      ? Math.min(1, (absEdge - 12) / 36) * foreAftFactor * kneeFactor * angulationSupport * weightSupport * aFramePenalty * wedgePenalty * surface.carveBonus
       : 0;
     this.carveQuality = Math.max(0, Math.min(1, rawCarve));
 
-    // 4. Turn Dynamics (Angular Velocity & Turn Radius)
+    // 4. Turn Dynamics
     let turnCommand = 0;
-
     if (p.discipline === 'ski' && p.wedgeAngle > 6) {
-      // Snowplow Turn: pressing left ski (-weightShift) turns RIGHT (+), pressing right ski (+weightShift) turns LEFT (-)
       const wedgeFactor = Math.min(1, p.wedgeAngle / 25);
       turnCommand = (-p.weightShift * 0.95 + edgeSign * (absEdge / 55) * 0.55 + p.torsoRotation * 0.25) * wedgeFactor;
+      const targetAngVel = turnCommand * Math.min(1.4, 0.35 + this.speed * 0.11);
+      this.angularVelocity += (targetAngVel - this.angularVelocity) * Math.min(1, clampedDt * 6);
     } else {
-      // Parallel Ski / Snowboard Carving & Skidded Turns
-      // Sidecut radius R = R_sc * cos(edgeAngle) / sin(edgeAngle_eff)
-      const sidecutRadius = p.discipline === 'ski' ? 14.0 : 8.2; // meters
+      const sidecutRadius = p.discipline === 'ski' ? 14.0 : 8.2;
       if (absEdge > 3) {
         const effEdgeRad = Math.min(68, absEdge) * DEG2RAD;
-        // Higher edge angle => tighter turn radius
         const baseRadius = (sidecutRadius * Math.cos(effEdgeRad)) / Math.max(0.12, Math.sin(effEdgeRad));
-        // Forward pressure tightens radius; backseat widens it
-        const radiusMod = 1.0 / (0.65 + 0.55 * foreAftFactor * weightSupport);
+        const radiusMod = 1.0 / (0.65 + 0.55 * foreAftFactor * weightSupport * aFramePenalty);
         const effectiveRadius = Math.max(3.5, Math.min(85, baseRadius * radiusMod));
         const carveAngVel = edgeSign * (this.speed / effectiveRadius);
-        // Add torso rotation influence (stronger at low edge angles)
         const pivotAngVel = p.torsoRotation * (1.0 - this.carveQuality * 0.7) * 0.75;
-        this.angularVelocity = carveAngVel * (0.45 + 0.55 * this.edgeGrip) + pivotAngVel;
+        this.angularVelocity = carveAngVel * (0.42 + 0.58 * this.edgeGrip) + pivotAngVel;
       } else {
-        // Flat base: only torso rotation causes slow skid pivot
         this.angularVelocity = p.torsoRotation * 0.55;
       }
     }
 
-    if (p.discipline === 'ski' && p.wedgeAngle > 6) {
-      const targetAngVel = turnCommand * Math.min(1.4, 0.35 + this.speed * 0.11);
-      this.angularVelocity += (targetAngVel - this.angularVelocity) * Math.min(1, clampedDt * 6);
-    }
-
-    // Update heading (keep within -105° to +105° so rider stays moving generally downhill/traversing)
+    // Update heading
     this.heading += this.angularVelocity * clampedDt;
     const maxHeading = 102 * DEG2RAD;
     if (this.heading > maxHeading) {
@@ -208,30 +244,27 @@ export class SnowPhysicsEngine {
       this.angularVelocity = Math.max(0, this.angularVelocity);
     }
 
-    // 5. Drift / Skid Angle (difference between where skis/board point and where rider actually moves)
-    // When carving cleanly, velocityAngle locks tightly to heading.
-    // When skidding, snowplowing, or leaning backseat, velocityAngle lags behind heading (drifting downhill).
-    const gripLockRate = 1.4 + this.edgeGrip * 9.5 + this.carveQuality * 6.0;
+    // 5. Drift / Skid Angle
+    const gripLockRate = (1.2 + this.edgeGrip * 9.5 + this.carveQuality * 6.0) * surface.gripMod;
     const headingDiff = this.heading - this.velocityAngle;
     this.velocityAngle += headingDiff * Math.min(1, gripLockRate * clampedDt);
 
-    // Gravity pull pulls velocity slightly toward fall line (0) when edge grip is weak
-    const slipToFallLine = (1.0 - this.edgeGrip) * Math.sin(slopeRad) * Math.sin(this.velocityAngle) * 1.4;
+    const slipToFallLine = (1.0 - this.edgeGrip) * Math.sin(slopeRad) * Math.sin(this.velocityAngle) * (1.5 / surface.gripMod);
     this.velocityAngle -= slipToFallLine * clampedDt;
 
-    const driftAngle = Math.abs(this.heading - this.velocityAngle);
+    const driftRad = this.heading - this.velocityAngle;
+    this.driftAngleDeg = driftRad * RAD2DEG;
+    const absDrift = Math.abs(driftRad);
     const wedgeSkid = p.discipline === 'ski' ? (p.wedgeAngle / 35) * 0.75 : 0;
-    this.skidRatio = Math.max(0, Math.min(1, (driftAngle / (32 * DEG2RAD)) * (1.1 - this.carveQuality * 0.5) + wedgeSkid));
+    this.skidRatio = Math.max(0, Math.min(1, (absDrift / (30 * DEG2RAD)) * (1.12 - this.carveQuality * 0.5) + wedgeSkid));
 
-    // 6. Catching an Edge Risk (mainly Snowboard, or flat-to-downhill edge on Ski)
-    // Happens if velocity is drifting one way relative to board, and rider engages the downhill edge
+    // 6. Catching an Edge Risk
     const signedDrift = this.velocityAngle - this.heading;
     let catchRisk = 0;
-    if (p.discipline === 'snowboard' && this.speed > 3.0) {
-      // If traversing across slope (|heading| > 25°) and tilting edge DOWNHILL (opposite to heading sign)
-      const isDownhillEdge = Math.abs(this.heading) > 22 * DEG2RAD && edgeSign !== 0 && edgeSign === -Math.sign(this.heading) && absEdge > 12;
-      if (isDownhillEdge && Math.abs(signedDrift) > 0.08) {
-        catchRisk = Math.min(1, (absEdge - 10) / 25 * (this.speed / 8));
+    if (p.discipline === 'snowboard' && this.speed > 2.8) {
+      const isDownhillEdge = Math.abs(this.heading) > 20 * DEG2RAD && edgeSign !== 0 && edgeSign === -Math.sign(this.heading) && absEdge > 11;
+      if (isDownhillEdge && Math.abs(signedDrift) > 0.06) {
+        catchRisk = Math.min(1, ((absEdge - 9) / 24) * (this.speed / 7.5));
       }
     } else if (p.discipline === 'ski' && absEdge > 18 && Math.abs(this.heading) > 35 * DEG2RAD) {
       const isDownhillEdge = edgeSign === -Math.sign(this.heading);
@@ -243,16 +276,16 @@ export class SnowPhysicsEngine {
 
     // 7. Forces & Speed Integration
     const gravityAlongTravel = GRAVITY * Math.sin(slopeRad) * Math.cos(this.velocityAngle);
-    const baseSnowFriction = 0.045 * GRAVITY * Math.cos(slopeRad);
-    const skidBraking = this.skidRatio * 3.8 * Math.cos(slopeRad) * (0.4 + 0.6 * (this.speed / 10));
-    const wedgeBraking = p.discipline === 'ski' ? (p.wedgeAngle / 35) * 4.2 * (0.3 + 0.7 * (this.speed / 10)) : 0;
+    const baseSnowFriction = 0.045 * surface.frictionMod * GRAVITY * Math.cos(slopeRad);
+    const skidBraking = this.skidRatio * 3.8 * surface.skidDragMod * Math.cos(slopeRad) * (0.4 + 0.6 * (this.speed / 10));
+    const wedgeBraking = p.discipline === 'ski' ? (p.wedgeAngle / 35) * 4.2 * surface.skidDragMod * (0.3 + 0.7 * (this.speed / 10)) : 0;
     const carveDrag = this.carveQuality * 0.45 * (absEdge / 65);
     const aeroDrag = 0.011 * this.speed * this.speed * (1.15 - p.kneeFlex * 0.35);
 
     const netAccel = gravityAlongTravel - baseSnowFriction - skidBraking - wedgeBraking - carveDrag - aeroDrag;
-    this.speed = Math.max(0.6, Math.min(26.0, this.speed + netAccel * clampedDt));
+    this.speed = Math.max(0.6, Math.min(26.5, this.speed + netAccel * clampedDt));
 
-    // Effective Turn Radius & G-Force
+    // Turn Radius, G-Force & Relative Edge Pressure
     if (Math.abs(this.angularVelocity) > 0.02) {
       this.turnRadius = Math.min(99, Math.abs(this.speed / this.angularVelocity));
       const centripetal = (this.speed * this.speed) / Math.max(3, this.turnRadius);
@@ -262,20 +295,37 @@ export class SnowPhysicsEngine {
       this.gForce = 1.0;
     }
 
-    // 8. Position Integration
+    this.edgePressureRel = Math.min(1, (this.gForce - 0.7) * 0.55 * (0.4 + 0.6 * this.edgeGrip));
+
+    // 8. Turn Phase Classification
+    const edgeDelta = absEdge - this.prevAbsEdge;
+    this.prevAbsEdge = absEdge;
+
+    if (absEdge < 8) {
+      this.turnPhase = TURN_PHASES.transition;
+    } else if (edgeDelta > 0.35 && absEdge < 26) {
+      this.turnPhase = TURN_PHASES.initiation;
+    } else if (absEdge >= 32 && Math.abs(this.heading) < 42 * DEG2RAD) {
+      this.turnPhase = TURN_PHASES.apex;
+    } else if (edgeDelta < -0.35 || Math.abs(this.heading) >= 42 * DEG2RAD) {
+      this.turnPhase = TURN_PHASES.completion;
+    } else {
+      this.turnPhase = TURN_PHASES.engagement;
+    }
+
+    // 9. Position Integration
     const vx = Math.sin(this.velocityAngle) * this.speed;
     const vy = Math.cos(this.velocityAngle) * this.speed;
     this.x += vx * clampedDt;
     this.y += vy * clampedDt;
 
-    // Keep rider smoothly inside slope corridor (-28m to +28m) by gently guiding back if at edge
     if (Math.abs(this.x) > 26) {
       this.x = Math.sign(this.x) * 26;
       this.heading *= 0.85;
       this.velocityAngle *= 0.85;
     }
 
-    // 9. Record Trail Points
+    // 10. Record Trail Points
     this.trailTimer += clampedDt;
     if (this.trailTimer >= 0.035) {
       this.trailTimer = 0;
@@ -292,13 +342,13 @@ export class SnowPhysicsEngine {
         wedgeAngle: p.wedgeAngle,
         catchEdgeRisk: this.catchEdgeRisk,
       });
-      if (this.trail.length > 260) {
+      if (this.trail.length > 320) {
         this.trail.shift();
       }
     }
 
-    // 10. Snow Spray Particles
-    const sprayRate = (this.skidRatio * 0.85 + this.carveQuality * 0.35) * (this.speed / 12);
+    // 11. Snow Spray Particles
+    const sprayRate = (this.skidRatio * 0.85 + this.carveQuality * 0.35) * (this.speed / 12) * surface.sprayMod;
     if (Math.random() < sprayRate * 2.2) {
       const sprayDir = -edgeSign || (Math.random() > 0.5 ? 1 : -1);
       this.snowParticles.push({
@@ -322,72 +372,5 @@ export class SnowPhysicsEngine {
       pt.life -= clampedDt * 1.9;
       if (pt.life <= 0) this.snowParticles.splice(i, 1);
     }
-
-    // 11. Update Real-time Vietnamese Diagnostics
-    this._updateDiagnostics();
-  }
-
-  _updateDiagnostics() {
-    const p = this.params;
-    const absEdge = Math.abs(p.edgeAngle);
-    const causes = [];
-    let status = 'normal';
-    let title = 'Trượt ổn định';
-    let summary = '';
-
-    // Check critical warnings first
-    if (this.catchEdgeRisk > 0.45) {
-      status = 'danger';
-      title = '⚠️ Nguy cơ bắt cạnh (Catching Edge)!';
-      summary = 'Bạn đang đè cạnh xuôi dốc khi thân trượt ngang — cạnh ván sẽ cắm vào tuyết và hất ngã về phía trước/sau.';
-      causes.push('Khắc phục: Chuyển trọng tâm sang cạnh ngược dốc (uphill edge) trước khi đổi hướng.');
-    } else if (this.backseatRisk > 0.4) {
-      status = 'warning';
-      title = '⚠️ Tư thế ngả sau (Backseat)';
-      summary = 'Trọng tâm dồn về gót/đuôi ván làm mũi ván nhấc nhẹ, mất độ bám và khó vào cua.';
-      causes.push('Tác động lên đường trượt: Bán kính cua bị mở rộng, đuôi ván dễ bị văng (wash-out).');
-      causes.push('Khắc phục: Đẩy ống đồng ép nhẹ vào lưỡi giày (Fore/Aft +20% đến +40%).');
-    } else if (p.discipline === 'ski' && p.wedgeAngle > 10) {
-      status = 'good';
-      title = Math.abs(p.weightShift) > 0.25 ? 'Rẽ chữ V (Snowplow Turn)' : 'Phanh chữ V (Snowplow / Pizza)';
-      summary = Math.abs(p.weightShift) > 0.25
-        ? `Dồn lực sang ${p.weightShift < 0 ? 'chân trái (ván ngoài)' : 'chân phải (ván ngoài)'} giúp ván ngoài ăn tuyết và bẻ lái sang ${p.weightShift < 0 ? 'phải' : 'trái'}.`
-        : 'Hai mũi ván khép chữ V tạo lực cào tuyết đối xứng, giúp hãm tốc an toàn cho người mới.';
-      causes.push(`Góc mở chữ V ${Math.round(p.wedgeAngle)}° tạo độ trượt ngang (skid) ${Math.round(this.skidRatio * 100)}%, giảm tốc ổn định.`);
-    } else if (this.carveQuality > 0.58) {
-      status = 'carve';
-      title = '✨ Carving sắc nét (Cắt tuyết)';
-      summary = `Cạnh ván nghiêng ${Math.round(absEdge)}° kết hợp trọng tâm cân bằng giúp ván uốn theo đường cong sidecut, để lại vệt ray mảnh không bị trượt ngang.`;
-      causes.push(`Bán kính cua thực tế: ${this.turnRadius < 90 ? this.turnRadius.toFixed(1) + 'm' : 'Thẳng'} · Lực ly tâm: ${this.gForce.toFixed(2)}G.`);
-      if (p.discipline === 'ski') {
-        causes.push(Math.abs(p.angulation) > 0.25
-          ? 'Gập hông (Angulation) tốt giúp thân trên giữ thăng bằng trên ván ngoài, tăng độ bám tối đa.'
-          : 'Mẹo nâng cao: Tăng nhẹ Gập hông (Angulation) để cạnh ván cắn tuyết sâu hơn nữa.');
-      }
-    } else if (this.skidRatio > 0.42) {
-      status = 'skid';
-      title = 'Trượt ngang kiểm soát (Skidding / Braking)';
-      summary = 'Ván tạo góc trượt ngang so với hướng di chuyển, đẩy lớp tuyết ra ngoài giúp giảm tốc hiệu quả trên dốc.';
-      causes.push(`Độ trượt ngang ${Math.round(this.skidRatio * 100)}% giúp kiểm soát tốc độ ở mức ${(this.speed * 3.6).toFixed(0)} km/h.`);
-    } else if (absEdge < 6) {
-      status = 'normal';
-      title = 'Trượt thẳng đế phẳng (Straight Gliding)';
-      summary = 'Ván đặt phẳng trên tuyết ít ma sát nhất — tốc độ tăng nhanh theo độ dốc.';
-      causes.push('Để rẽ hoặc giảm tốc: Nghiêng cạnh ván (Edge Angle) hoặc xoay nhẹ thân kết hợp chùng gối.');
-    } else {
-      status = 'good';
-      title = p.discipline === 'ski' ? 'Rẽ song song cơ bản (Parallel Turn)' : 'Rẽ chuyển cạnh (Linked Edge Turn)';
-      summary = 'Hai chân linh hoạt dẫn hướng theo cạnh ván, kết hợp giữa cắt tuyết và trượt nhẹ để kiểm soát tốc độ.';
-      causes.push(`Góc nghiêng cạnh ${Math.round(absEdge)}° tạo bán kính vòng cua khoảng ${this.turnRadius < 90 ? this.turnRadius.toFixed(1) + 'm' : 'rất lớn'}.`);
-    }
-
-    if (p.kneeFlex < 0.25) {
-      causes.push('⚠️ Gối đang quá thẳng: Hãy chùng gối (45–70%) để hấp thụ địa hình và giữ cạnh ván ổn định.');
-    }
-    if (Math.abs(this.heading) > 55 * DEG2RAD) {
-      causes.push('Đang cắt ngang dốc (Traverse): Hướng ván vuông góc dần với đường dốc giúp giảm tốc tự nhiên.');
-    }
-
-    this.diagnostics = { status, title, summary, causeEffect: causes };
   }
 }

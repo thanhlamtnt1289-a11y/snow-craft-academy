@@ -1,23 +1,42 @@
-import { SnowPhysicsEngine } from './engine/physics.js';
+import { SnowPhysicsEngine, PHYSICS_ASSUMPTIONS } from './engine/physics.js';
+import { getSnowSurface } from './engine/terrainEngine.js';
+import { ReplayEngine } from './engine/replayEngine.js';
+import { getMistakesForDiscipline, getMistakeById } from './engine/mistakeSimulator.js';
+import { analyzeRun } from './engine/coachAI.js';
+import { ProgressTracker } from './engine/progressTracker.js';
 import { Rider3DRenderer } from './render/rider3d.js';
 import { SlopeMapRenderer } from './render/slopeMap.js';
+import { Equipment3DRenderer } from './render/equipment3d.js';
 import { CURRICULUM, LEVELS } from './data/curriculum.js';
+import { EQUIPMENT_ANATOMY, REFERENCE_BRANDS, calculateEquipmentMatch } from './data/equipmentDatabase.js';
+import { SAFETY_SECTIONS } from './data/safetyContent.js';
 
 const engine = new SnowPhysicsEngine();
+const replay = new ReplayEngine(360);
+const progress = new ProgressTracker();
 const rider3D = new Rider3DRenderer(document.getElementById('canvas-3d'));
 const slopeMap = new SlopeMapRenderer(document.getElementById('canvas-map'));
+const equip3D = new Equipment3DRenderer(document.getElementById('canvas-equip'));
 
-// App state
 const state = {
+  activeTab: 'academy',
   discipline: 'ski',
-  mode: 'demo', // 'demo' | 'manual'
+  mode: 'demo',         // 'demo' | 'manual'
   playing: true,
   activeLessonId: 'ski-stance',
+  activeMistakeId: '',
+  coachMode: 'learning', // 'learning' | 'technical' | 'instructor'
   demoTime: 0,
 };
 
-// DOM References
 const dom = {
+  // Tabs
+  tabBtns: document.querySelectorAll('.tab-btn'),
+  tabAcademy: document.getElementById('tab-academy'),
+  tabEquipment: document.getElementById('tab-equipment'),
+  tabSafety: document.getElementById('tab-safety'),
+
+  // Topbar controls
   btnSki: document.getElementById('btn-ski'),
   btnSnowboard: document.getElementById('btn-snowboard'),
   stanceGroup: document.getElementById('stance-group'),
@@ -25,48 +44,42 @@ const dom = {
   btnGoofy: document.getElementById('btn-goofy'),
   btnModeDemo: document.getElementById('btn-mode-demo'),
   btnModeManual: document.getElementById('btn-mode-manual'),
-  modeIndicator: document.getElementById('mode-indicator'),
-  btnTogglePlay: document.getElementById('btn-toggle-play'),
-  btnResetRun: document.getElementById('btn-reset-run'),
-  btnApplyDemo: document.getElementById('btn-apply-demo'),
-  btnClearTrail: document.getElementById('btn-clear-trail'),
-  btnVectors: document.getElementById('btn-vectors'),
-  camButtons: document.querySelectorAll('.cam-btn'),
-  slopeButtons: document.querySelectorAll('.slope-btn'),
 
+  // Curriculum & Progress
   lessonList: document.getElementById('lesson-list'),
+  progressLabel: document.getElementById('progress-label'),
+  progressText: document.getElementById('progress-text'),
+  progressFill: document.getElementById('progress-fill'),
   detailTitle: document.getElementById('detail-title'),
   detailSummary: document.getElementById('detail-summary'),
   detailMechanics: document.getElementById('detail-mechanics'),
   detailImpact: document.getElementById('detail-impact'),
-  mistakeTitle: document.getElementById('mistake-title'),
-  mistakeDesc: document.getElementById('mistake-desc'),
-  btnTryMistake: document.getElementById('btn-try-mistake'),
+  detailDrill: document.getElementById('detail-drill'),
+  btnMarkDone: document.getElementById('btn-mark-done'),
 
-  // Sliders
-  slEdge: document.getElementById('sl-edge'),
-  slForeAft: document.getElementById('sl-foreaft'),
-  slWeight: document.getElementById('sl-weight'),
-  slAng: document.getElementById('sl-ang'),
-  slKnee: document.getElementById('sl-knee'),
-  slTorso: document.getElementById('sl-torso'),
-  slWedge: document.getElementById('sl-wedge'),
-  wedgeControl: document.getElementById('wedge-control'),
+  // Camera & Layers
+  camBtns: document.querySelectorAll('.cam-btn'),
+  btnSkeleton: document.getElementById('btn-skeleton'),
+  btnVectors: document.getElementById('btn-vectors'),
+  btnGhost: document.getElementById('btn-ghost'),
+  btnClearTrail: document.getElementById('btn-clear-trail'),
 
-  // Slider outputs
-  outEdge: document.getElementById('out-edge'),
-  outForeAft: document.getElementById('out-foreaft'),
-  outWeight: document.getElementById('out-weight'),
-  outAng: document.getElementById('out-ang'),
-  outKnee: document.getElementById('out-knee'),
-  outTorso: document.getElementById('out-torso'),
-  outWedge: document.getElementById('out-wedge'),
+  // Replay
+  btnTogglePlay: document.getElementById('btn-toggle-play'),
+  btnStepBack: document.getElementById('btn-step-back'),
+  btnStepFwd: document.getElementById('btn-step-fwd'),
+  slReplay: document.getElementById('sl-replay'),
+  replayTime: document.getElementById('replay-time'),
+  phaseBadge: document.getElementById('phase-badge'),
+  speedBtns: document.querySelectorAll('.speed-btn'),
 
   // Telemetry
   valSpeed: document.getElementById('val-speed'),
   barSpeed: document.getElementById('bar-speed'),
   valRadius: document.getElementById('val-radius'),
   barRadius: document.getElementById('bar-radius'),
+  valDrift: document.getElementById('val-drift'),
+  barDrift: document.getElementById('bar-drift'),
   valGrip: document.getElementById('val-grip'),
   barGrip: document.getElementById('bar-grip'),
   valCarve: document.getElementById('val-carve'),
@@ -76,29 +89,85 @@ const dom = {
   valGforce: document.getElementById('val-gforce'),
   barGforce: document.getElementById('bar-gforce'),
 
-  // Coach
+  // AI Coach
   coachCard: document.getElementById('coach-card'),
   coachTitle: document.getElementById('coach-title'),
   coachSummary: document.getElementById('coach-summary'),
   coachCauses: document.getElementById('coach-causes'),
+  coachNext: document.getElementById('coach-next'),
+  coachModeBtns: document.querySelectorAll('.coach-mode-btn'),
+
+  // Mistake & Surface & Sliders
+  selMistake: document.getElementById('sel-mistake'),
+  mistakeDesc: document.getElementById('mistake-desc'),
+  surfaceBtns: document.querySelectorAll('.surface-btn'),
+  surfaceNote: document.getElementById('surface-note'),
+  slopeBtns: document.querySelectorAll('.slope-btn'),
+  btnResetRun: document.getElementById('btn-reset-run'),
+  btnApplyDemo: document.getElementById('btn-apply-demo'),
+
+  slEdge: document.getElementById('sl-edge'),
+  slForeAft: document.getElementById('sl-foreaft'),
+  slWeight: document.getElementById('sl-weight'),
+  slAng: document.getElementById('sl-ang'),
+  slKnee: document.getElementById('sl-knee'),
+  slTorso: document.getElementById('sl-torso'),
+  slWedge: document.getElementById('sl-wedge'),
+  wedgeControl: document.getElementById('wedge-control'),
+
+  outEdge: document.getElementById('out-edge'),
+  outForeAft: document.getElementById('out-foreaft'),
+  outWeight: document.getElementById('out-weight'),
+  outAng: document.getElementById('out-ang'),
+  outKnee: document.getElementById('out-knee'),
+  outTorso: document.getElementById('out-torso'),
+  outWedge: document.getElementById('out-wedge'),
+
+  // Equipment Lab
+  btnEqSnowboard: document.getElementById('btn-eq-snowboard'),
+  btnEqSki: document.getElementById('btn-eq-ski'),
+  btnEqExplode: document.getElementById('btn-eq-explode'),
+  eqDisc: document.getElementById('eq-disc'),
+  eqLevel: document.getElementById('eq-level'),
+  eqHeight: document.getElementById('eq-height'),
+  eqWeight: document.getElementById('eq-weight'),
+  eqBoot: document.getElementById('eq-boot'),
+  eqTerrain: document.getElementById('eq-terrain'),
+  eqResult: document.getElementById('eq-result'),
+  anatomyGrid: document.getElementById('anatomy-grid'),
+  brandsGrid: document.getElementById('brands-grid'),
+
+  // Safety Academy
+  safetyDisclaimer: document.getElementById('safety-disclaimer'),
+  fisRulesGrid: document.getElementById('fis-rules-grid'),
+  safetyChecklist: document.getElementById('safety-checklist'),
+  safetyFalling: document.getElementById('safety-falling'),
+  physicsAssumptions: document.getElementById('physics-assumptions'),
 };
 
 function getActiveLesson() {
   return CURRICULUM.find((l) => l.id === state.activeLessonId) || CURRICULUM[0];
 }
 
+// ==================== CURRICULUM & MISTAKE UI ====================
+
 function renderCurriculumList() {
   const lessons = CURRICULUM.filter((l) => l.discipline === state.discipline);
-  dom.lessonList.innerHTML = '';
+  const stats = progress.getStats(lessons);
+  dom.progressLabel.textContent = `${stats.pct}%`;
+  dom.progressText.textContent = `Hoàn thành ${stats.done}/${stats.total} bài`;
+  dom.progressFill.style.width = `${stats.pct}%`;
 
+  dom.lessonList.innerHTML = '';
   lessons.forEach((lesson) => {
-    const levelInfo = LEVELS[lesson.level];
+    const lvl = LEVELS[lesson.level];
+    const done = progress.isCompleted(lesson.id);
     const btn = document.createElement('button');
     btn.className = `lesson-item ${lesson.id === state.activeLessonId ? 'active' : ''}`;
     btn.innerHTML = `
       <div class="lesson-item-top">
-        <span class="lesson-name">${lesson.shortTitle}</span>
-        <span class="badge ${levelInfo.badgeClass}">${levelInfo.label}</span>
+        <span class="lesson-name">${done ? '✅ ' : ''}${lesson.shortTitle}</span>
+        <span class="badge ${lvl.badgeClass}">${lvl.label}</span>
       </div>
     `;
     btn.addEventListener('click', () => selectLesson(lesson.id));
@@ -109,7 +178,7 @@ function renderCurriculumList() {
 function renderLessonDetail() {
   const lesson = getActiveLesson();
   dom.detailTitle.textContent = lesson.title;
-  dom.detailSummary.textContent = lesson.summary;
+  dom.detailSummary.textContent = `${lesson.goal} — ${lesson.summary}`;
 
   dom.detailMechanics.innerHTML = '';
   lesson.bodyMechanics.forEach((line) => {
@@ -119,29 +188,59 @@ function renderLessonDetail() {
   });
 
   dom.detailImpact.textContent = lesson.trajectoryImpact;
-  dom.mistakeTitle.textContent = lesson.commonMistake.label;
-  dom.mistakeDesc.textContent = lesson.commonMistake.description;
+  dom.detailDrill.innerHTML = `<strong>${lesson.drill}</strong><br/><em>Tiêu chí: ${lesson.criteria}</em>`;
+
+  const done = progress.isCompleted(lesson.id);
+  dom.btnMarkDone.classList.toggle('active', done);
+  dom.btnMarkDone.textContent = done ? '✅ Đã hoàn thành bài này' : '✓ Đánh dấu hoàn thành bài này';
+}
+
+function renderMistakeSelector() {
+  const mistakes = getMistakesForDiscipline(state.discipline);
+  dom.selMistake.innerHTML = '<option value="">-- Tư thế chuẩn (Không lỗi) --</option>';
+  mistakes.forEach((m) => {
+    const opt = document.createElement('option');
+    opt.value = m.id;
+    opt.textContent = `⚠️ ${m.name}`;
+    dom.selMistake.appendChild(opt);
+  });
+  dom.selMistake.value = state.activeMistakeId;
+  updateMistakeDescription();
+}
+
+function updateMistakeDescription() {
+  const m = getMistakeById(state.activeMistakeId);
+  if (!m) {
+    dom.mistakeDesc.textContent = 'Đang chạy tư thế chuẩn. Chọn một lỗi sai để quan sát hậu quả trên mô hình 3D & bản đồ đường trượt.';
+    rider3D.ghostParams = null;
+  } else {
+    dom.mistakeDesc.innerHTML = `<strong>Nguyên nhân:</strong> ${m.explanation}<br/><strong>Đường trượt:</strong> ${m.trajectoryEffect}`;
+  }
 }
 
 function selectLesson(lessonId) {
   state.activeLessonId = lessonId;
+  state.activeMistakeId = '';
   state.demoTime = 0;
   setMode('demo');
-  state.playing = true;
-  dom.btnTogglePlay.textContent = 'Tạm dừng';
+  setPlaying(true);
 
   const lesson = getActiveLesson();
   engine.reset();
+  replay.clear();
   engine.setParams({
     discipline: state.discipline,
+    snowSurface: lesson.snowSurface || 'groomed',
     slopeAngle: lesson.slopeAngle,
     ...lesson.demoProgram(0),
   });
 
   renderCurriculumList();
   renderLessonDetail();
+  renderMistakeSelector();
   syncSlidersFromEngine();
   syncSlopeButtons(engine.params.slopeAngle);
+  syncSurfaceButtons(engine.params.snowSurface);
 }
 
 function setDiscipline(discipline) {
@@ -156,19 +255,20 @@ function setDiscipline(discipline) {
   dom.stanceGroup.classList.toggle('hidden', discipline !== 'snowboard');
   dom.wedgeControl.classList.toggle('hidden', discipline !== 'ski');
 
-  const firstLesson = CURRICULUM.find((l) => l.discipline === discipline);
-  if (firstLesson) {
-    selectLesson(firstLesson.id);
-  }
+  const first = CURRICULUM.find((l) => l.discipline === discipline);
+  if (first) selectLesson(first.id);
 }
 
 function setMode(mode) {
   state.mode = mode;
   dom.btnModeDemo.classList.toggle('active', mode === 'demo');
   dom.btnModeManual.classList.toggle('active', mode === 'manual');
-  dom.modeIndicator.textContent = mode === 'demo'
-    ? '🎓 Đang chạy mẫu bài học'
-    : '🎛️ Chế độ tự chỉnh cơ thể';
+}
+
+function setPlaying(val) {
+  state.playing = val;
+  dom.btnTogglePlay.textContent = val ? '⏸ Dừng' : '▶ Phát';
+  dom.btnTogglePlay.classList.toggle('active', val);
 }
 
 function syncSlidersFromEngine() {
@@ -191,7 +291,7 @@ function syncSlidersFromEngine() {
 }
 
 function syncSlopeButtons(angle) {
-  dom.slopeButtons.forEach((btn) => {
+  dom.slopeBtns.forEach((btn) => {
     const val = Number(btn.dataset.slope);
     btn.classList.remove('active-green', 'active-blue', 'active-black');
     if (val === angle || (angle < 18 && val === 12) || (angle >= 18 && angle < 30 && val === 22) || (angle >= 30 && val === 34)) {
@@ -200,6 +300,11 @@ function syncSlopeButtons(angle) {
       if (val === 34) btn.classList.add('active-black');
     }
   });
+}
+
+function syncSurfaceButtons(surfaceId) {
+  dom.surfaceBtns.forEach((b) => b.classList.toggle('active', b.dataset.surface === surfaceId));
+  dom.surfaceNote.textContent = getSnowSurface(surfaceId).note;
 }
 
 function updateTelemetryAndCoach() {
@@ -214,6 +319,10 @@ function updateTelemetryAndCoach() {
     dom.valRadius.textContent = 'Thẳng';
     dom.barRadius.style.width = '5%';
   }
+
+  const absDrift = Math.abs(engine.driftAngleDeg);
+  dom.valDrift.textContent = `${absDrift.toFixed(1)}°`;
+  dom.barDrift.style.width = `${Math.min(100, (absDrift / 35) * 100)}%`;
 
   const gripPct = Math.round(engine.edgeGrip * 100);
   dom.valGrip.textContent = `${gripPct}%`;
@@ -230,21 +339,117 @@ function updateTelemetryAndCoach() {
   dom.valGforce.textContent = `${engine.gForce.toFixed(2)}G`;
   dom.barGforce.style.width = `${Math.min(100, ((engine.gForce - 0.8) / 1.8) * 100)}%`;
 
-  // Coach Card
-  const diag = engine.diagnostics;
-  dom.coachCard.className = `coach-card status-${diag.status}`;
-  dom.coachTitle.textContent = diag.title;
-  dom.coachSummary.textContent = diag.summary;
+  // Replay UI sync
+  const info = replay.getProgressInfo();
+  dom.slReplay.max = info.max;
+  dom.slReplay.value = info.index;
+  dom.replayTime.textContent = `${replay.isReplayMode ? 'Replay' : 'Live'}: ${info.timeSec.toFixed(2)}s (Frame ${info.index}/${info.max})`;
+  dom.phaseBadge.textContent = engine.turnPhase.name;
+  dom.phaseBadge.style.color = engine.turnPhase.color;
 
+  // AI Coach
+  const activeMistake = getMistakeById(state.activeMistakeId);
+  const analysis = analyzeRun(engine, state.coachMode, activeMistake);
+  dom.coachCard.className = `coach-card status-${analysis.status}`;
+  dom.coachTitle.textContent = analysis.title;
+  dom.coachSummary.textContent = analysis.summary;
   dom.coachCauses.innerHTML = '';
-  diag.causeEffect.forEach((line) => {
+  analysis.bullets.forEach((b) => {
     const div = document.createElement('div');
-    div.textContent = `• ${line}`;
+    div.textContent = `• ${b}`;
     dom.coachCauses.appendChild(div);
+  });
+  dom.coachNext.textContent = analysis.nextSuggestion;
+}
+
+// ==================== EQUIPMENT LAB & SAFETY ACADEMY ====================
+
+function renderEquipmentLab() {
+  const disc = dom.eqDisc.value;
+  equip3D.discipline = disc;
+  dom.btnEqSnowboard.classList.toggle('active', disc === 'snowboard');
+  dom.btnEqSki.classList.toggle('active', disc === 'ski');
+
+  const match = calculateEquipmentMatch({
+    discipline: disc,
+    heightCm: dom.eqHeight.value,
+    weightKg: dom.eqWeight.value,
+    bootEu: dom.eqBoot.value,
+    level: dom.eqLevel.value,
+    terrain: dom.eqTerrain.value,
+  });
+
+  dom.eqResult.innerHTML = `
+    <div><strong>Chiều dài ván gợi ý:</strong> ${match.lengthRange}</div>
+    <div><strong>Bề rộng (Waist):</strong> ${match.widthRec}</div>
+    <div><strong>Camber Profile:</strong> ${match.profileRec}</div>
+    <div><strong>Độ cứng (Flex):</strong> ${match.flexRec}</div>
+    <div><strong>Gợi ý bổ sung:</strong> ${match.extra}</div>
+    <div style="font-size:0.73rem; color:#93aab8; margin-top:4px;"><em>${match.note}</em></div>
+  `;
+
+  dom.anatomyGrid.innerHTML = '';
+  (EQUIPMENT_ANATOMY[disc] || []).forEach((item) => {
+    const card = document.createElement('div');
+    card.className = 'info-card';
+    card.innerHTML = `<h4>${item.name}</h4><p>${item.desc}</p>`;
+    dom.anatomyGrid.appendChild(card);
+  });
+
+  dom.brandsGrid.innerHTML = '';
+  REFERENCE_BRANDS.forEach((b) => {
+    const card = document.createElement('div');
+    card.className = 'info-card';
+    card.innerHTML = `<h4>${b.name}</h4><p>${b.focus}</p>`;
+    dom.brandsGrid.appendChild(card);
+  });
+}
+
+function renderSafetyAcademy() {
+  dom.safetyDisclaimer.textContent = SAFETY_SECTIONS.disclaimer;
+
+  dom.fisRulesGrid.innerHTML = '';
+  SAFETY_SECTIONS.fisRules.forEach((r) => {
+    const card = document.createElement('div');
+    card.className = 'info-card';
+    card.innerHTML = `<span class="rule-num">QUY TẮC ${r.num}</span><h4>${r.title}</h4><p>${r.desc}</p>`;
+    dom.fisRulesGrid.appendChild(card);
+  });
+
+  dom.safetyChecklist.innerHTML = '';
+  SAFETY_SECTIONS.preRunChecklist.forEach((item) => {
+    const li = document.createElement('li');
+    li.textContent = item;
+    dom.safetyChecklist.appendChild(li);
+  });
+
+  dom.safetyFalling.innerHTML = '';
+  SAFETY_SECTIONS.fallingSafely.forEach((f) => {
+    const div = document.createElement('div');
+    div.className = 'info-card';
+    div.innerHTML = `<h4>${f.title}</h4><p>${f.tips}</p>`;
+    dom.safetyFalling.appendChild(div);
+  });
+
+  dom.physicsAssumptions.innerHTML = '';
+  PHYSICS_ASSUMPTIONS.forEach((a) => {
+    const li = document.createElement('li');
+    li.textContent = a;
+    dom.physicsAssumptions.appendChild(li);
   });
 }
 
 // ==================== EVENT LISTENERS ====================
+
+dom.tabBtns.forEach((btn) => {
+  btn.addEventListener('click', () => {
+    state.activeTab = btn.dataset.tab;
+    dom.tabBtns.forEach((b) => b.classList.toggle('active', b === btn));
+    dom.tabAcademy.classList.toggle('hidden', state.activeTab !== 'academy');
+    dom.tabEquipment.classList.toggle('hidden', state.activeTab !== 'equipment');
+    dom.tabSafety.classList.toggle('hidden', state.activeTab !== 'safety');
+  });
+});
 
 dom.btnSki.addEventListener('click', () => setDiscipline('ski'));
 dom.btnSnowboard.addEventListener('click', () => setDiscipline('snowboard'));
@@ -254,7 +459,6 @@ dom.btnRegular.addEventListener('click', () => {
   dom.btnRegular.classList.add('active');
   dom.btnGoofy.classList.remove('active');
 });
-
 dom.btnGoofy.addEventListener('click', () => {
   engine.setParams({ stance: 'goofy' });
   dom.btnGoofy.classList.add('active');
@@ -264,22 +468,23 @@ dom.btnGoofy.addEventListener('click', () => {
 dom.btnModeDemo.addEventListener('click', () => setMode('demo'));
 dom.btnModeManual.addEventListener('click', () => setMode('manual'));
 
-dom.btnTogglePlay.addEventListener('click', () => {
-  state.playing = !state.playing;
-  dom.btnTogglePlay.textContent = state.playing ? 'Tạm dừng' : 'Tiếp tục';
+dom.btnMarkDone.addEventListener('click', () => {
+  progress.toggle(state.activeLessonId);
+  renderCurriculumList();
+  renderLessonDetail();
 });
 
-dom.btnResetRun.addEventListener('click', () => {
-  engine.reset();
-  state.demoTime = 0;
+dom.camBtns.forEach((btn) => {
+  btn.addEventListener('click', () => {
+    dom.camBtns.forEach((b) => b.classList.remove('active'));
+    btn.classList.add('active');
+    rider3D.setCameraPreset(btn.dataset.cam);
+  });
 });
 
-dom.btnApplyDemo.addEventListener('click', () => {
-  selectLesson(state.activeLessonId);
-});
-
-dom.btnClearTrail.addEventListener('click', () => {
-  engine.trail = [];
+dom.btnSkeleton.addEventListener('click', () => {
+  rider3D.showSkeleton = !rider3D.showSkeleton;
+  dom.btnSkeleton.classList.toggle('active', rider3D.showSkeleton);
 });
 
 dom.btnVectors.addEventListener('click', () => {
@@ -287,15 +492,74 @@ dom.btnVectors.addEventListener('click', () => {
   dom.btnVectors.classList.toggle('active', rider3D.showVectors);
 });
 
-dom.camButtons.forEach((btn) => {
+dom.btnGhost.addEventListener('click', () => {
+  rider3D.showGhost = !rider3D.showGhost;
+  dom.btnGhost.classList.toggle('active', rider3D.showGhost);
+});
+
+dom.btnClearTrail.addEventListener('click', () => { engine.trail = []; });
+
+// Replay Controls
+dom.btnTogglePlay.addEventListener('click', () => setPlaying(!state.playing));
+dom.btnStepBack.addEventListener('click', () => {
+  setPlaying(false);
+  replay.stepFrame(-1, engine);
+  syncSlidersFromEngine();
+  updateTelemetryAndCoach();
+});
+dom.btnStepFwd.addEventListener('click', () => {
+  setPlaying(false);
+  replay.stepFrame(1, engine);
+  syncSlidersFromEngine();
+  updateTelemetryAndCoach();
+});
+dom.slReplay.addEventListener('input', () => {
+  setPlaying(false);
+  replay.seek(Number(dom.slReplay.value), engine);
+  syncSlidersFromEngine();
+  updateTelemetryAndCoach();
+});
+dom.speedBtns.forEach((btn) => {
   btn.addEventListener('click', () => {
-    dom.camButtons.forEach((b) => b.classList.remove('active'));
+    dom.speedBtns.forEach((b) => b.classList.remove('active'));
     btn.classList.add('active');
-    rider3D.setCameraPreset(btn.dataset.cam);
+    replay.playbackSpeed = Number(btn.dataset.speed);
   });
 });
 
-dom.slopeButtons.forEach((btn) => {
+// Coach Modes
+dom.coachModeBtns.forEach((btn) => {
+  btn.addEventListener('click', () => {
+    dom.coachModeBtns.forEach((b) => b.classList.remove('active'));
+    btn.classList.add('active');
+    state.coachMode = btn.dataset.coach;
+    updateTelemetryAndCoach();
+  });
+});
+
+// Mistake Simulator
+dom.selMistake.addEventListener('change', () => {
+  state.activeMistakeId = dom.selMistake.value;
+  updateMistakeDescription();
+  if (state.activeMistakeId) {
+    // Automatically enable Ghost compare so learner immediately sees Correct vs Mistake!
+    rider3D.showGhost = true;
+    dom.btnGhost.classList.add('active');
+  } else {
+    engine.setParams({ aFrame: 0 });
+  }
+});
+
+// Snow Surface
+dom.surfaceBtns.forEach((btn) => {
+  btn.addEventListener('click', () => {
+    engine.setParams({ snowSurface: btn.dataset.surface });
+    syncSurfaceButtons(btn.dataset.surface);
+  });
+});
+
+// Slope
+dom.slopeBtns.forEach((btn) => {
   btn.addEventListener('click', () => {
     const angle = Number(btn.dataset.slope);
     engine.setParams({ slopeAngle: angle });
@@ -303,19 +567,18 @@ dom.slopeButtons.forEach((btn) => {
   });
 });
 
-dom.btnTryMistake.addEventListener('click', () => {
-  const lesson = getActiveLesson();
-  setMode('manual');
-  state.playing = true;
-  dom.btnTogglePlay.textContent = 'Tạm dừng';
-  engine.setParams({ ...lesson.commonMistake.params });
-  syncSlidersFromEngine();
+dom.btnResetRun.addEventListener('click', () => {
+  engine.reset();
+  replay.clear();
+  state.demoTime = 0;
 });
 
-// Bind biomechanics sliders — touching any slider switches smoothly to Manual mode
+dom.btnApplyDemo.addEventListener('click', () => selectLesson(state.activeLessonId));
+
 function bindSlider(el, handler) {
   el.addEventListener('input', () => {
     if (state.mode !== 'manual') setMode('manual');
+    replay.isReplayMode = false;
     handler(Number(el.value));
     syncSlidersFromEngine();
   });
@@ -329,49 +592,90 @@ bindSlider(dom.slKnee, (v) => engine.setParams({ kneeFlex: v / 100 }));
 bindSlider(dom.slTorso, (v) => engine.setParams({ torsoRotation: v / 100 }));
 bindSlider(dom.slWedge, (v) => engine.setParams({ wedgeAngle: v }));
 
-// ==================== MAIN ANIMATION LOOP ====================
+// Equipment Lab listeners
+dom.btnEqSnowboard.addEventListener('click', () => { dom.eqDisc.value = 'snowboard'; renderEquipmentLab(); });
+dom.btnEqSki.addEventListener('click', () => { dom.eqDisc.value = 'ski'; renderEquipmentLab(); });
+dom.btnEqExplode.addEventListener('click', () => {
+  equip3D.exploded = !equip3D.exploded;
+  dom.btnEqExplode.classList.toggle('active', equip3D.exploded);
+});
+[dom.eqDisc, dom.eqLevel, dom.eqHeight, dom.eqWeight, dom.eqBoot, dom.eqTerrain].forEach((el) => {
+  el.addEventListener('input', renderEquipmentLab);
+  el.addEventListener('change', renderEquipmentLab);
+});
 
-let lastTimestamp = performance.now();
-let uiSyncTimer = 0;
+// ==================== MAIN LOOP ====================
+
+let lastTs = performance.now();
+let uiAccum = 0;
 
 function tick(now) {
-  const dt = Math.min(0.05, (now - lastTimestamp) / 1000);
-  lastTimestamp = now;
+  const rawDt = Math.min(0.05, (now - lastTs) / 1000);
+  lastTs = now;
 
-  if (state.playing) {
-    if (state.mode === 'demo') {
-      state.demoTime += dt;
-      const lesson = getActiveLesson();
-      const target = lesson.demoProgram(state.demoTime);
-      // Mirror edge/weight for Goofy stance in snowboard demo
-      if (state.discipline === 'snowboard' && engine.params.stance === 'goofy') {
-        engine.setParams({
-          ...target,
-          edgeAngle: -target.edgeAngle,
-          weightShift: -target.weightShift,
-          angulation: -target.angulation,
-          torsoRotation: -target.torsoRotation,
-        });
+  if (state.activeTab === 'academy') {
+    const simDt = rawDt * replay.playbackSpeed;
+
+    if (state.playing) {
+      if (replay.isReplayMode) {
+        replay.advanceReplay(rawDt, engine);
+        syncSlidersFromEngine();
       } else {
-        engine.setParams(target);
+        // Compute ideal lesson pose (also used for Ghost Rider comparison)
+        const lesson = getActiveLesson();
+        state.demoTime += simDt;
+        let ideal = {
+          discipline: state.discipline,
+          stance: engine.params.stance,
+          snowSurface: engine.params.snowSurface,
+          ...lesson.demoProgram(state.demoTime),
+        };
+        if (state.discipline === 'snowboard' && engine.params.stance === 'goofy') {
+          ideal = {
+            ...ideal,
+            edgeAngle: -ideal.edgeAngle,
+            weightShift: -ideal.weightShift,
+            angulation: -ideal.angulation,
+            torsoRotation: -ideal.torsoRotation,
+          };
+        }
+        rider3D.ghostParams = ideal;
+
+        if (state.mode === 'demo') {
+          const activeMistake = getMistakeById(state.activeMistakeId);
+          const applied = activeMistake ? activeMistake.apply(ideal, engine) : ideal;
+          engine.setParams(applied);
+          syncSlidersFromEngine();
+        } else if (state.activeMistakeId) {
+          const activeMistake = getMistakeById(state.activeMistakeId);
+          if (activeMistake) {
+            engine.setParams(activeMistake.apply(engine.params, engine));
+            syncSlidersFromEngine();
+          }
+        }
+
+        engine.step(simDt);
+        replay.record(engine, simDt);
       }
-      syncSlidersFromEngine();
     }
-    engine.step(dt);
-  }
 
-  rider3D.render(engine, state.playing ? dt : 0);
-  slopeMap.render(engine);
+    rider3D.render(engine, state.playing ? simDt : 0);
+    slopeMap.render(engine);
 
-  uiSyncTimer += dt;
-  if (uiSyncTimer >= 0.1) {
-    uiSyncTimer = 0;
-    updateTelemetryAndCoach();
+    uiAccum += rawDt;
+    if (uiAccum >= 0.08) {
+      uiAccum = 0;
+      updateTelemetryAndCoach();
+    }
+  } else if (state.activeTab === 'equipment') {
+    equip3D.render(rawDt);
   }
 
   requestAnimationFrame(tick);
 }
 
-// Initialize first lesson and start loop
+// Initialize all modules
+renderSafetyAcademy();
+renderEquipmentLab();
 selectLesson('ski-stance');
 requestAnimationFrame(tick);
