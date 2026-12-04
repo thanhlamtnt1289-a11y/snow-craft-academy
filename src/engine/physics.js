@@ -11,6 +11,9 @@
  */
 
 import { getSnowSurface } from './terrainEngine.js';
+import { muscleLoad } from './muscleLoad.js';
+
+export { muscleLoad };
 
 const DEG2RAD = Math.PI / 180;
 const RAD2DEG = 180 / Math.PI;
@@ -103,6 +106,13 @@ export class SnowPhysicsEngine {
       turnPhase: this.turnPhase,
       activeEdgeLabel: this.activeEdgeLabel,
       params: { ...this.params },
+      muscles: muscleLoad(this.params, {
+        gForce: this.gForce,
+        edgeGrip: this.edgeGrip,
+        edgePressureRel: this.edgePressureRel,
+        skidRatio: this.skidRatio,
+        carveQuality: this.carveQuality,
+      }),
       trailLength: this.trail.length,
     };
   }

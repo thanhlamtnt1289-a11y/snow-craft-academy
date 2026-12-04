@@ -4,7 +4,8 @@
  *   /System/Library/Frameworks/JavaScriptCore.framework/Versions/A/Helpers/jsc -m tests/physics.test.mjs
  */
 
-import { SnowPhysicsEngine } from '../src/engine/physics.js';
+import { SnowPhysicsEngine, muscleLoad } from '../src/engine/physics.js';
+import { MUSCLE_GROUPS } from '../src/engine/muscleLoad.js';
 import { getSnowSurface } from '../src/engine/terrainEngine.js';
 import { ReplayEngine } from '../src/engine/replayEngine.js';
 import { getMistakeById } from '../src/engine/mistakeSimulator.js';
@@ -117,6 +118,36 @@ print('=== ALPINE LAB 3D Unit Test Suite ===');
 {
   const sbWide = calculateEquipmentMatch({ discipline: 'snowboard', heightCm: 180, weightKg: 82, bootEu: 45, level: 'intermediate', terrain: 'all_mountain' });
   assert(sbWide.widthRec.includes('Wide'), 'Snowboard matcher recommends Wide board for EU 45 boot');
+}
+
+// 9. Muscle Load Estimator (Biomechanics)
+{
+  // Case A: Deep knee flex + Backseat -> Quadriceps overload
+  const balanced = muscleLoad(
+    { discipline: 'ski', foreAft: 0.3, edgeAngle: 30, weightShift: -0.6, angulation: 0.3, kneeFlex: 0.5, torsoRotation: 0, wedgeAngle: 0, aFrame: 0 },
+    { gForce: 1.15, edgePressureRel: 0.45 }
+  );
+  const backseatDeep = muscleLoad(
+    { discipline: 'ski', foreAft: -0.78, edgeAngle: 30, weightShift: -0.6, angulation: 0.3, kneeFlex: 0.85, torsoRotation: 0, wedgeAngle: 0, aFrame: 0 },
+    { gForce: 1.25, edgePressureRel: 0.45 }
+  );
+  assert(backseatDeep.quadriceps >= 80 && backseatDeep.quadriceps > balanced.quadriceps + 20, `Deep knee flex + Backseat overloads Quadriceps (${backseatDeep.quadriceps}% vs ${balanced.quadriceps}%)`);
+
+  // Case B: High Angulation + high lateral G -> Core/Obliques & Glutes load high
+  const highAng = muscleLoad(
+    { discipline: 'ski', foreAft: 0.4, edgeAngle: 56, weightShift: -0.92, angulation: 0.92, kneeFlex: 0.65, torsoRotation: 0, wedgeAngle: 0, aFrame: 0 },
+    { gForce: 1.65, edgePressureRel: 0.85 }
+  );
+  assert(highAng.coreObliques >= 75 && highAng.glutes >= 75, `High Angulation + G-force strongly loads Obliques (${highAng.coreObliques}%) & Glutes (${highAng.glutes}%)`);
+
+  // Case C: Snowboard Toeside (Calves) vs Heelside (Tibialis Anterior)
+  const sbToe = muscleLoad({ discipline: 'snowboard', stance: 'regular', foreAft: 0.25, edgeAngle: 48, weightShift: 0.7, angulation: 0.4, kneeFlex: 0.55, torsoRotation: 0 }, { gForce: 1.3 });
+  const sbHeel = muscleLoad({ discipline: 'snowboard', stance: 'regular', foreAft: 0.25, edgeAngle: -48, weightShift: -0.7, angulation: -0.4, kneeFlex: 0.55, torsoRotation: 0 }, { gForce: 1.3 });
+  assert(sbToe.calves > sbToe.tibialisAnterior && sbHeel.tibialisAnterior > sbHeel.calves, `Snowboard Toeside loads Calves (${sbToe.calves}%) & Heelside loads Tibialis (${sbHeel.tibialisAnterior}%)`);
+
+  // Case D: All 8 groups bounded 0..100
+  const allBounded = MUSCLE_GROUPS.every((g) => backseatDeep[g.id] >= 0 && backseatDeep[g.id] <= 100);
+  assert(allBounded && MUSCLE_GROUPS.length === 8, 'All 8 muscle groups return bounded 0-100% estimates');
 }
 
 print(`\nSummary: ${passed} passed, ${failed} failed.`);

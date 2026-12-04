@@ -1,4 +1,5 @@
-import { SnowPhysicsEngine, PHYSICS_ASSUMPTIONS } from './engine/physics.js';
+import { SnowPhysicsEngine, PHYSICS_ASSUMPTIONS, muscleLoad } from './engine/physics.js';
+import { MUSCLE_GROUPS, muscleLoadColor } from './engine/muscleLoad.js';
 import { getSnowSurface } from './engine/terrainEngine.js';
 import { ReplayEngine } from './engine/replayEngine.js';
 import { getMistakesForDiscipline, getMistakeById } from './engine/mistakeSimulator.js';
@@ -28,13 +29,15 @@ const PAGE_META = {
 };
 
 const state = {
-  page: 'dashboard', // 'dashboard' | 'ski' | 'snowboard' | 'sandbox' | 'equipment' | 'safety'
+  page: 'dashboard',
   discipline: 'ski',
   mode: 'demo',
   playing: true,
   activeLessonId: 'ski-stance',
   activeMistakeId: '',
+  selectedMuscleId: 'quadriceps',
   coachMode: 'learning',
+  showExtraMetrics: false,
   demoTime: 0,
 };
 
@@ -50,7 +53,6 @@ const dom = {
   pageEquipment: document.getElementById('page-equipment'),
   pageSafety: document.getElementById('page-safety'),
 
-  // Dashboard buttons
   dashStartSki: document.getElementById('dash-start-ski'),
   dashCardSki: document.getElementById('dash-card-ski'),
   dashCardSb: document.getElementById('dash-card-sb'),
@@ -59,7 +61,6 @@ const dom = {
   dashOpenSafety: document.getElementById('dash-open-safety'),
   dashProgress: document.getElementById('dash-progress'),
 
-  // Lab Banner & Layout
   labBanner: document.getElementById('lab-banner'),
   bannerKicker: document.getElementById('banner-kicker'),
   bannerTitle: document.getElementById('banner-title'),
@@ -68,7 +69,6 @@ const dom = {
   labGrid: document.getElementById('lab-grid'),
   curriculumPanel: document.getElementById('curriculum-panel'),
 
-  // Topbar controls
   btnSki: document.getElementById('btn-ski'),
   btnSnowboard: document.getElementById('btn-snowboard'),
   stanceGroup: document.getElementById('stance-group'),
@@ -77,7 +77,6 @@ const dom = {
   btnModeDemo: document.getElementById('btn-mode-demo'),
   btnModeManual: document.getElementById('btn-mode-manual'),
 
-  // Curriculum
   lessonList: document.getElementById('lesson-list'),
   progressLabel: document.getElementById('progress-label'),
   progressText: document.getElementById('progress-text'),
@@ -89,15 +88,38 @@ const dom = {
   detailDrill: document.getElementById('detail-drill'),
   btnMarkDone: document.getElementById('btn-mark-done'),
 
-  // 3D Controls & HUD
-  hudEdge: document.getElementById('hud-edge'),
-  camBtns: document.querySelectorAll('.cam-btn'),
+  // 3D Viewport controls & overlays
+  selCamera: document.getElementById('sel-camera'),
+  btnMuscles: document.getElementById('btn-muscles'),
   btnSkeleton: document.getElementById('btn-skeleton'),
   btnVectors: document.getElementById('btn-vectors'),
   btnGhost: document.getElementById('btn-ghost'),
+  btnLabels: document.getElementById('btn-labels'),
+  jointOverlay: document.getElementById('joint-overlay'),
+  hudEdge: document.getElementById('hud-edge'),
   btnClearTrail: document.getElementById('btn-clear-trail'),
 
-  // Replay
+  // 4 Primary + 4 Extra Metrics
+  valEdge: document.getElementById('val-edge'),
+  barEdge: document.getElementById('bar-edge'),
+  valRadius: document.getElementById('val-radius'),
+  barRadius: document.getElementById('bar-radius'),
+  valForeAft: document.getElementById('val-foreaft'),
+  barForeAft: document.getElementById('bar-foreaft'),
+  valMode: document.getElementById('val-mode'),
+  barMode: document.getElementById('bar-mode'),
+  btnMoreMetrics: document.getElementById('btn-more-metrics'),
+  metricsExtra: document.getElementById('metrics-extra'),
+  valSpeed: document.getElementById('val-speed'),
+  barSpeed: document.getElementById('bar-speed'),
+  valDrift: document.getElementById('val-drift'),
+  barDrift: document.getElementById('bar-drift'),
+  valGrip: document.getElementById('val-grip'),
+  barGrip: document.getElementById('bar-grip'),
+  valGforce: document.getElementById('val-gforce'),
+  barGforce: document.getElementById('bar-gforce'),
+
+  // Replay & Muscle Chart
   btnTogglePlay: document.getElementById('btn-toggle-play'),
   btnStepBack: document.getElementById('btn-step-back'),
   btnStepFwd: document.getElementById('btn-step-fwd'),
@@ -105,24 +127,13 @@ const dom = {
   replayTime: document.getElementById('replay-time'),
   phaseBadge: document.getElementById('phase-badge'),
   speedBtns: document.querySelectorAll('.speed-btn'),
+  muscleChartCanvas: document.getElementById('canvas-muscle-chart'),
 
-  // Telemetry
-  valSpeed: document.getElementById('val-speed'),
-  barSpeed: document.getElementById('bar-speed'),
-  valRadius: document.getElementById('val-radius'),
-  barRadius: document.getElementById('bar-radius'),
-  valDrift: document.getElementById('val-drift'),
-  barDrift: document.getElementById('bar-drift'),
-  valGrip: document.getElementById('val-grip'),
-  barGrip: document.getElementById('bar-grip'),
-  valCarve: document.getElementById('val-carve'),
-  barCarve: document.getElementById('bar-carve'),
-  valSkid: document.getElementById('val-skid'),
-  barSkid: document.getElementById('bar-skid'),
-  valGforce: document.getElementById('val-gforce'),
-  barGforce: document.getElementById('bar-gforce'),
+  // Muscles Panel
+  muscleGrid: document.getElementById('muscle-grid'),
+  muscleInspector: document.getElementById('muscle-inspector'),
 
-  // Coach
+  // AI Coach
   coachCard: document.getElementById('coach-card'),
   coachTitle: document.getElementById('coach-title'),
   coachSummary: document.getElementById('coach-summary'),
@@ -130,7 +141,7 @@ const dom = {
   coachNext: document.getElementById('coach-next'),
   coachModeBtns: document.querySelectorAll('.coach-mode-btn'),
 
-  // Mistake, Surface, Sliders
+  // Right Controls
   selMistake: document.getElementById('sel-mistake'),
   mistakeDesc: document.getElementById('mistake-desc'),
   surfaceBtns: document.querySelectorAll('.surface-btn'),
@@ -198,7 +209,6 @@ function navigate(page) {
   dom.pageEquipment.classList.toggle('hidden', page !== 'equipment');
   dom.pageSafety.classList.toggle('hidden', page !== 'safety');
 
-  // Header controls visibility
   dom.headerDiscSwitch.classList.toggle('hidden', page !== 'sandbox');
   dom.headerModeSwitch.classList.toggle('hidden', !isLab);
 
@@ -210,7 +220,6 @@ function navigate(page) {
     dom.bannerKicker.textContent = 'LEARNING PATH / SKI (VÁN ĐÔI)';
     dom.bannerTitle.textContent = 'Master the two edges.';
     dom.bannerDesc.textContent = 'Từ tư thế chuẩn, phanh chữ V (Snowplow) đến Carving & Race Line.';
-    dom.btnGotoSandbox.classList.remove('hidden');
   } else if (page === 'snowboard') {
     setDiscipline('snowboard', false);
     dom.labBanner.classList.remove('hidden');
@@ -219,7 +228,6 @@ function navigate(page) {
     dom.bannerKicker.textContent = 'LEARNING PATH / SNOWBOARD (VÁN ĐƠN)';
     dom.bannerTitle.textContent = 'Ride your own line.';
     dom.bannerDesc.textContent = 'Từ Falling Leaf, C-Turn, S-Turn liên hoàn đến Dynamic & Euro Carving.';
-    dom.btnGotoSandbox.classList.remove('hidden');
   } else if (page === 'sandbox') {
     dom.labBanner.classList.add('hidden');
     dom.curriculumPanel.classList.add('hidden');
@@ -237,7 +245,186 @@ function updateDashboardStats() {
   dom.dashProgress.textContent = `${allStats.done}/${allStats.total} Bài`;
 }
 
-// ==================== CURRICULUM & MISTAKE UI ====================
+// ==================== JOINT CALLOUT LEADER LINES ====================
+
+function renderJointLabels() {
+  const svg = dom.jointOverlay;
+  const pts = rider3D.getJointScreenPositions();
+  if (!pts || !rider3D.showLabels) {
+    svg.innerHTML = '';
+    return;
+  }
+
+  const p = engine.params;
+  const callouts = [
+    { pt: pts.com, side: 'left', yTarget: 74, text: `Trọng tâm (CoM)` },
+    { pt: pts.hip, side: 'right', yTarget: 96, text: `Gập hông ${Math.round(p.angulation * 100)}%` },
+    { pt: pts.knee, side: 'left', yTarget: pts.h - 92, text: `Gối ${Math.round(p.kneeFlex * 100)}%` },
+    { pt: pts.edge, side: 'right', yTarget: pts.h - 46, text: `Cạnh ${Math.round(p.edgeAngle)}°` },
+  ];
+
+  let html = '';
+  for (const c of callouts) {
+    if (!c.pt || !c.pt.visible) continue;
+    const isLeft = c.side === 'left';
+    const lx = isLeft ? 14 : pts.w - 14;
+    const tx = isLeft ? 18 : pts.w - 18;
+    const anchor = isLeft ? 'start' : 'end';
+    const boxW = Math.max(108, c.text.length * 7.8 + 16);
+    const boxX = isLeft ? lx : lx - boxW;
+    const lineEndX = isLeft ? boxX + boxW : boxX;
+
+    html += `
+      <line x1="${c.pt.x.toFixed(1)}" y1="${c.pt.y.toFixed(1)}" x2="${lineEndX.toFixed(1)}" y2="${c.yTarget}"
+            stroke="#2dd4bf" stroke-width="1.4" stroke-dasharray="3,2" opacity="0.85" />
+      <circle cx="${c.pt.x.toFixed(1)}" cy="${c.pt.y.toFixed(1)}" r="3.5" fill="#2dd4bf" stroke="#0d151c" stroke-width="1.2" />
+      <rect x="${boxX.toFixed(1)}" y="${c.yTarget - 14}" width="${boxW.toFixed(1)}" height="26" rx="4"
+            fill="rgba(13,21,28,0.88)" stroke="rgba(45,212,191,0.55)" stroke-width="1" />
+      <text x="${tx}" y="${c.yTarget + 4}" text-anchor="${anchor}" fill="#f1f5f9"
+            font-family="DM Sans, sans-serif" font-size="14" font-weight="600">${c.text}</text>
+    `;
+  }
+  svg.innerHTML = html;
+}
+
+// ==================== MUSCLES PANEL & REPLAY CHART ====================
+
+function initMuscleButtons() {
+  dom.muscleGrid.innerHTML = '';
+  MUSCLE_GROUPS.forEach((m) => {
+    const btn = document.createElement('button');
+    btn.className = `muscle-btn ${m.id === state.selectedMuscleId ? 'selected' : ''}`;
+    btn.dataset.muscle = m.id;
+    btn.innerHTML = `
+      <div class="muscle-btn-head">
+        <span>${m.viName}</span>
+        <span class="muscle-pct" id="mpct-${m.id}">0%</span>
+      </div>
+      <div class="metric-bar"><div id="mbar-${m.id}" style="width:0%; background:#10b981;"></div></div>
+      <div class="muscle-delta" id="mdelta-${m.id}"></div>
+    `;
+    btn.addEventListener('click', () => {
+      state.selectedMuscleId = m.id;
+      document.querySelectorAll('.muscle-btn').forEach((b) => b.classList.toggle('selected', b.dataset.muscle === m.id));
+      renderMuscleInspector();
+    });
+    dom.muscleGrid.appendChild(btn);
+  });
+}
+
+function renderMuscleInspector(currentLoads = null, refLoads = null) {
+  const m = MUSCLE_GROUPS.find((g) => g.id === state.selectedMuscleId) || MUSCLE_GROUPS[0];
+  const pct = currentLoads ? currentLoads[m.id] : 0;
+  const col = muscleLoadColor(pct);
+  let compareLine = '';
+  if (refLoads && state.activeMistakeId) {
+    const diff = pct - refLoads[m.id];
+    const sign = diff > 0 ? '+' : '';
+    compareLine = `<p style="color:${diff > 10 ? '#ef4444' : '#2dd4bf'}; font-weight:700;">So sánh lỗi đang chọn: ${pct}% (${sign}${diff}% so với tư thế chuẩn ${refLoads[m.id]}%)</p>`;
+  }
+
+  dom.muscleInspector.innerHTML = `
+    <h4>${m.viName} (${m.enName}) — Tải ước lượng: <span style="color:${col};">${pct}%</span></h4>
+    ${compareLine}
+    <p><strong>Vai trò trong cú cua:</strong> ${m.role}</p>
+    <p><strong>Bài tập bổ trợ ngoài dốc:</strong> ${m.offSnowDrill}</p>
+  `;
+}
+
+function updateMusclesUI() {
+  const metrics = {
+    gForce: engine.gForce,
+    edgeGrip: engine.edgeGrip,
+    edgePressureRel: engine.edgePressureRel,
+    skidRatio: engine.skidRatio,
+    carveQuality: engine.carveQuality,
+  };
+  const loads = muscleLoad(engine.params, metrics);
+  const refLoads = rider3D.ghostParams ? muscleLoad(rider3D.ghostParams, metrics) : null;
+
+  MUSCLE_GROUPS.forEach((m) => {
+    const pct = loads[m.id];
+    const col = muscleLoadColor(pct);
+    const pctEl = document.getElementById(`mpct-${m.id}`);
+    const barEl = document.getElementById(`mbar-${m.id}`);
+    const deltaEl = document.getElementById(`mdelta-${m.id}`);
+    if (pctEl) { pctEl.textContent = `${pct}%`; pctEl.style.color = col; }
+    if (barEl) { barEl.style.width = `${pct}%`; barEl.style.background = col; }
+    if (deltaEl) {
+      if (refLoads && state.activeMistakeId) {
+        const diff = pct - refLoads[m.id];
+        const sign = diff > 0 ? '+' : '';
+        deltaEl.textContent = `${sign}${diff}% vs chuẩn`;
+        deltaEl.style.color = diff >= 12 ? '#ef4444' : diff <= -10 ? '#f59e0b' : '#2dd4bf';
+      } else {
+        deltaEl.textContent = '';
+      }
+    }
+  });
+
+  renderMuscleInspector(loads, refLoads);
+}
+
+function renderMuscleReplayChart() {
+  const canvas = dom.muscleChartCanvas;
+  const rect = canvas.getBoundingClientRect();
+  if (rect.width < 20) return;
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const w = Math.floor(rect.width);
+  const h = Math.floor(rect.height);
+  if (canvas.width !== w * dpr || canvas.height !== h * dpr) {
+    canvas.width = w * dpr;
+    canvas.height = h * dpr;
+  }
+
+  const ctx = canvas.getContext('2d');
+  ctx.save();
+  ctx.scale(dpr, dpr);
+  ctx.clearRect(0, 0, w, h);
+
+  const frames = replay.frames;
+  if (frames.length < 2) { ctx.restore(); return; }
+
+  // Horizontal 50% & 80% guide lines
+  ctx.strokeStyle = 'rgba(148, 163, 184, 0.16)';
+  ctx.lineWidth = 1;
+  [0.2, 0.5].forEach((frac) => {
+    const y = h * frac;
+    ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(w, y); ctx.stroke();
+  });
+
+  const series = [
+    { key: 'quadriceps', color: '#ef4444' },
+    { key: 'coreObliques', color: '#facc15' },
+    { key: 'glutes', color: '#2dd4bf' },
+    { key: 'calves', color: '#38bdf8' },
+  ];
+
+  const maxIdx = Math.max(1, frames.length - 1);
+  for (const s of series) {
+    ctx.beginPath();
+    ctx.strokeStyle = s.color;
+    ctx.lineWidth = 1.8;
+    frames.forEach((f, i) => {
+      const val = f.muscles ? f.muscles[s.key] : 20;
+      const x = (i / maxIdx) * w;
+      const y = h - 6 - (val / 100) * (h - 12);
+      if (i === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    });
+    ctx.stroke();
+  }
+
+  // Playhead cursor line
+  const cx = (replay.cursor / maxIdx) * w;
+  ctx.strokeStyle = '#ffffff';
+  ctx.lineWidth = 1.5;
+  ctx.beginPath(); ctx.moveTo(cx, 0); ctx.lineTo(cx, h); ctx.stroke();
+
+  ctx.restore();
+}
+
+// ==================== CURRICULUM, MISTAKE & TELEMETRY ====================
 
 function renderCurriculumList() {
   const lessons = CURRICULUM.filter((l) => l.discipline === state.discipline);
@@ -299,7 +486,7 @@ function renderMistakeSelector() {
 function updateMistakeDescription() {
   const m = getMistakeById(state.activeMistakeId);
   if (!m) {
-    dom.mistakeDesc.textContent = 'Đang chạy tư thế chuẩn. Chọn một lỗi sai để đối chiếu với Ghost Rider màu xanh.';
+    dom.mistakeDesc.textContent = 'Đang chạy tư thế chuẩn. Chọn một lỗi để so sánh Ghost Rider & mức quá tải cơ.';
   } else {
     dom.mistakeDesc.innerHTML = `<strong>Nguyên nhân:</strong> ${m.explanation}<br/><strong>Đường trượt:</strong> ${m.trajectoryEffect}`;
   }
@@ -351,7 +538,7 @@ function setDiscipline(discipline, forceSelect = true) {
 function setMode(mode) {
   state.mode = mode;
   dom.btnModeDemo.classList.toggle('active', mode === 'demo');
-  dom.btnModeDemo.classList.toggle('cyan-active', mode === 'demo');
+  dom.btnModeDemo.classList.toggle('teal-active', mode === 'demo');
   dom.btnModeManual.classList.toggle('active', mode === 'manual');
 }
 
@@ -398,19 +585,49 @@ function syncSurfaceButtons(surfaceId) {
 }
 
 function updateTelemetryAndCoach() {
-  dom.hudEdge.textContent = `${engine.activeEdgeLabel} · ${engine.turnPhase.name}${rider3D.showGhost ? ' · Ghost ON' : ''}`;
+  const p = engine.params;
+  dom.hudEdge.textContent = `${engine.activeEdgeLabel} · Dốc ${p.slopeAngle}°`;
 
-  const speedKmh = engine.speed * 3.6;
-  dom.valSpeed.textContent = `${speedKmh.toFixed(1)} km/h`;
-  dom.barSpeed.style.width = `${Math.min(100, (speedKmh / 75) * 100)}%`;
+  // 4 Primary Metrics with fixed semantic colors (Teal = good/carving, Orange = adjust/skid, Red = danger)
+  const absEdge = Math.abs(p.edgeAngle);
+  dom.valEdge.textContent = `${Math.round(p.edgeAngle) > 0 ? '+' : ''}${Math.round(p.edgeAngle)}°`;
+  dom.barEdge.style.width = `${Math.min(100, (absEdge / 62) * 100)}%`;
 
   if (engine.turnRadius < 80) {
     dom.valRadius.textContent = `${engine.turnRadius.toFixed(1)} m`;
     dom.barRadius.style.width = `${Math.max(10, Math.min(100, (1 - engine.turnRadius / 60) * 100))}%`;
   } else {
     dom.valRadius.textContent = 'Thẳng';
-    dom.barRadius.style.width = '5%';
+    dom.barRadius.style.width = '6%';
   }
+
+  const forePct = Math.round(p.foreAft * 100);
+  dom.valForeAft.textContent = `${forePct > 0 ? '+' : ''}${forePct}%`;
+  dom.valForeAft.className = `metric-value ${forePct < -22 ? 'sem-danger' : forePct >= 10 ? 'sem-good' : 'sem-warn'}`;
+  dom.barForeAft.style.width = `${Math.min(100, Math.abs(forePct))}%`;
+  dom.barForeAft.style.background = forePct < -22 ? 'var(--red)' : forePct >= 10 ? 'var(--teal)' : 'var(--amber)';
+
+  let modeLabel = 'Ổn định';
+  let modeClass = 'sem-good';
+  let modeColor = 'var(--teal)';
+  if (engine.catchEdgeRisk > 0.45) {
+    modeLabel = 'Nguy hiểm!'; modeClass = 'sem-danger'; modeColor = 'var(--red)';
+  } else if (engine.backseatRisk > 0.4) {
+    modeLabel = 'Ngả sau!'; modeClass = 'sem-danger'; modeColor = 'var(--red)';
+  } else if (engine.carveQuality > 0.55) {
+    modeLabel = 'Carving'; modeClass = 'sem-good'; modeColor = 'var(--teal)';
+  } else if (engine.skidRatio > 0.38) {
+    modeLabel = 'Trượt ngang'; modeClass = 'sem-warn'; modeColor = 'var(--amber)';
+  }
+  dom.valMode.textContent = modeLabel;
+  dom.valMode.className = `metric-value ${modeClass}`;
+  dom.barMode.style.width = '100%';
+  dom.barMode.style.background = modeColor;
+
+  // Extra 4 Metrics
+  const speedKmh = engine.speed * 3.6;
+  dom.valSpeed.textContent = `${speedKmh.toFixed(1)} km/h`;
+  dom.barSpeed.style.width = `${Math.min(100, (speedKmh / 75) * 100)}%`;
 
   const absDrift = Math.abs(engine.driftAngleDeg);
   dom.valDrift.textContent = `${absDrift.toFixed(1)}°`;
@@ -420,24 +637,21 @@ function updateTelemetryAndCoach() {
   dom.valGrip.textContent = `${gripPct}%`;
   dom.barGrip.style.width = `${gripPct}%`;
 
-  const carvePct = Math.round(engine.carveQuality * 100);
-  dom.valCarve.textContent = `${carvePct}%`;
-  dom.barCarve.style.width = `${carvePct}%`;
-
-  const skidPct = Math.round(engine.skidRatio * 100);
-  dom.valSkid.textContent = `${skidPct}%`;
-  dom.barSkid.style.width = `${skidPct}%`;
-
   dom.valGforce.textContent = `${engine.gForce.toFixed(2)}G`;
   dom.barGforce.style.width = `${Math.min(100, ((engine.gForce - 0.8) / 1.8) * 100)}%`;
 
+  // Replay UI
   const info = replay.getProgressInfo();
   dom.slReplay.max = info.max;
   dom.slReplay.value = info.index;
   dom.replayTime.textContent = `${replay.isReplayMode ? 'Replay' : 'Live'}: ${info.timeSec.toFixed(2)}s (Frame ${info.index}/${info.max})`;
   dom.phaseBadge.textContent = engine.turnPhase.name;
-  dom.phaseBadge.style.color = engine.turnPhase.color;
 
+  // Muscles Panel + Replay Sparkline
+  updateMusclesUI();
+  renderMuscleReplayChart();
+
+  // AI Coach
   const activeMistake = getMistakeById(state.activeMistakeId);
   const analysis = analyzeRun(engine, state.coachMode, activeMistake);
   dom.coachCard.className = `coach-card status-${analysis.status}`;
@@ -475,7 +689,7 @@ function renderEquipmentLab() {
     <div><strong>Camber Profile:</strong> ${match.profileRec}</div>
     <div><strong>Độ cứng (Flex):</strong> ${match.flexRec}</div>
     <div><strong>Gợi ý bổ sung:</strong> ${match.extra}</div>
-    <div style="font-size:11px; color:#8fa2af; margin-top:4px;"><em>${match.note}</em></div>
+    <div style="color:var(--muted); margin-top:4px;"><em>${match.note}</em></div>
   `;
 
   dom.anatomyGrid.innerHTML = '';
@@ -544,13 +758,13 @@ dom.btnSnowboard.addEventListener('click', () => setDiscipline('snowboard', true
 
 dom.btnRegular.addEventListener('click', () => {
   engine.setParams({ stance: 'regular' });
-  dom.btnRegular.classList.add('active', 'cyan-active');
-  dom.btnGoofy.classList.remove('active', 'cyan-active');
+  dom.btnRegular.classList.add('active', 'teal-active');
+  dom.btnGoofy.classList.remove('active', 'teal-active');
 });
 dom.btnGoofy.addEventListener('click', () => {
   engine.setParams({ stance: 'goofy' });
-  dom.btnGoofy.classList.add('active', 'cyan-active');
-  dom.btnRegular.classList.remove('active', 'cyan-active');
+  dom.btnGoofy.classList.add('active', 'teal-active');
+  dom.btnRegular.classList.remove('active', 'teal-active');
 });
 
 dom.btnModeDemo.addEventListener('click', () => setMode('demo'));
@@ -563,16 +777,27 @@ dom.btnMarkDone.addEventListener('click', () => {
   updateDashboardStats();
 });
 
-dom.camBtns.forEach((btn) => {
-  btn.addEventListener('click', () => {
-    dom.camBtns.forEach((b) => b.classList.remove('active'));
-    btn.classList.add('active');
-    rider3D.setCameraPreset(btn.dataset.cam);
-  });
+// Single Camera Dropdown
+dom.selCamera.addEventListener('change', () => {
+  rider3D.setCameraPreset(dom.selCamera.value);
+});
+
+// Layer Toggles (Muscles / Skeleton / Physics / Ghost / Joint Labels)
+dom.btnMuscles.addEventListener('click', () => {
+  rider3D.showMuscles = !rider3D.showMuscles;
+  if (rider3D.showMuscles) {
+    rider3D.showSkeleton = false;
+    dom.btnSkeleton.classList.remove('active');
+  }
+  dom.btnMuscles.classList.toggle('active', rider3D.showMuscles);
 });
 
 dom.btnSkeleton.addEventListener('click', () => {
   rider3D.showSkeleton = !rider3D.showSkeleton;
+  if (rider3D.showSkeleton) {
+    rider3D.showMuscles = false;
+    dom.btnMuscles.classList.remove('active');
+  }
   dom.btnSkeleton.classList.toggle('active', rider3D.showSkeleton);
 });
 
@@ -586,8 +811,23 @@ dom.btnGhost.addEventListener('click', () => {
   dom.btnGhost.classList.toggle('active', rider3D.showGhost);
 });
 
+dom.btnLabels.addEventListener('click', () => {
+  rider3D.showLabels = !rider3D.showLabels;
+  dom.btnLabels.classList.toggle('active', rider3D.showLabels);
+  if (!rider3D.showLabels) dom.jointOverlay.innerHTML = '';
+});
+
+dom.btnMoreMetrics.addEventListener('click', () => {
+  state.showExtraMetrics = !state.showExtraMetrics;
+  dom.metricsExtra.classList.toggle('hidden', !state.showExtraMetrics);
+  dom.btnMoreMetrics.textContent = state.showExtraMetrics
+    ? 'Thu gọn chỉ số phụ ▲'
+    : 'Xem thêm chỉ số (Tốc độ, Drift, Độ bám, Lực G) ▼';
+});
+
 dom.btnClearTrail.addEventListener('click', () => { engine.trail = []; });
 
+// Replay
 dom.btnTogglePlay.addEventListener('click', () => setPlaying(!state.playing));
 dom.btnStepBack.addEventListener('click', () => {
   setPlaying(false);
@@ -617,8 +857,8 @@ dom.speedBtns.forEach((btn) => {
 
 dom.coachModeBtns.forEach((btn) => {
   btn.addEventListener('click', () => {
-    dom.coachModeBtns.forEach((b) => b.classList.remove('active', 'cyan-active'));
-    btn.classList.add('active', 'cyan-active');
+    dom.coachModeBtns.forEach((b) => b.classList.remove('active', 'teal-active'));
+    btn.classList.add('active', 'teal-active');
     state.coachMode = btn.dataset.coach;
     updateTelemetryAndCoach();
   });
@@ -630,6 +870,8 @@ dom.selMistake.addEventListener('change', () => {
   if (state.activeMistakeId) {
     rider3D.showGhost = true;
     dom.btnGhost.classList.add('active');
+    rider3D.showMuscles = true;
+    dom.btnMuscles.classList.add('active');
   } else {
     engine.setParams({ aFrame: 0 });
   }
@@ -743,6 +985,7 @@ function tick(now) {
     }
 
     rider3D.render(engine, state.playing ? simDt : 0);
+    renderJointLabels();
     slopeMap.render(engine);
 
     uiAccum += rawDt;
@@ -758,6 +1001,7 @@ function tick(now) {
 }
 
 // Init
+initMuscleButtons();
 renderSafetyAcademy();
 renderEquipmentLab();
 selectLesson('ski-stance');

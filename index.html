@@ -23,7 +23,7 @@
         <span>ALPINE LAB<small>3D ACADEMY</small></span>
       </div>
 
-      <small class="nav-title">WORKSPACE</small>
+      <small class="nav-title">KHÔNG GIAN LÀM VIỆC</small>
       <button class="nav-btn active" data-page="dashboard">◈ Tổng quan</button>
       <button class="nav-btn" data-page="ski">⛰ Ski Academy</button>
       <button class="nav-btn" data-page="snowboard">❄ Snowboard Academy</button>
@@ -32,12 +32,12 @@
       <button class="nav-btn" data-page="safety">⛨ Safety Academy</button>
 
       <div class="side-foot">
-        <span>●</span> THREE.JS 3D ENGINE<br />
-        <small>v2.0 · WEBGL PBR</small>
+        <span>●</span> THREE.JS PBR 3D<br />
+        v3.0 · MUSCLES &amp; ERGONOMICS
       </div>
     </aside>
 
-    <!-- MAIN CONTENT AREA -->
+    <!-- MAIN CONTENT -->
     <main class="main-wrap">
       <header class="page-header">
         <div>
@@ -52,16 +52,14 @@
           </div>
 
           <div id="stance-group" class="segmented hidden">
-            <button id="btn-regular" class="active cyan-active">Regular</button>
+            <button id="btn-regular" class="active teal-active">Regular</button>
             <button id="btn-goofy">Goofy</button>
           </div>
 
           <div id="header-mode-switch" class="segmented hidden">
-            <button id="btn-mode-demo" class="active cyan-active">Trình diễn mẫu</button>
+            <button id="btn-mode-demo" class="active teal-active">Trình diễn mẫu</button>
             <button id="btn-mode-manual">Tự chỉnh tư thế</button>
           </div>
-
-          <div class="avatar" title="ALPINE LAB">A</div>
         </div>
       </header>
 
@@ -71,7 +69,7 @@
           <div>
             <small>● INTERACTIVE SNOW SPORTS LAB</small>
             <h2>Understand the<br /><em>physics of flow.</em></h2>
-            <p>Học kỹ thuật Ski &amp; Snowboard từ cơ bản đến nâng cao qua mô hình người 3D WebGL, mô phỏng vật lý cạnh ván, so sánh lỗi Ghost Rider và huấn luyện viên AI.</p>
+            <p>Học kỹ thuật Ski &amp; Snowboard qua mô hình người 3D tỉ lệ 1,75 m chân thực, phân tích tải 8 nhóm cơ, sườn dốc nghiêng thực tế và so sánh lỗi Ghost Rider.</p>
             <button id="dash-start-ski" class="primary-btn">Bắt đầu học Ski ↗</button>
           </div>
           <div class="hero-art">
@@ -82,24 +80,24 @@
 
         <div class="stats">
           <div class="stat">
-            <small>◈ 3D WEBGL ENGINE</small>
-            <b>360°</b>
-            <span>7 góc camera + Skeleton + Ghost</span>
+            <small>◈ MÔ HÌNH NGƯỜI 3D</small>
+            <b>1,75 m</b>
+            <span>Lưới cơ thể mượt &amp; bóng đổ thực</span>
           </div>
           <div class="stat">
-            <small>◈ PHYSICS &amp; TERRAIN</small>
-            <b>5 Surfaces</b>
-            <span>Groomed, Powder, Hardpack, Ice, Wet</span>
+            <small>◈ TẢI NHÓM CƠ</small>
+            <b>8 Nhóm cơ</b>
+            <span>Bản đồ nhiệt Xanh → Vàng → Đỏ</span>
           </div>
           <div class="stat">
-            <small>◈ CURRICULUM</small>
+            <small>◈ GIÁO TRÌNH</small>
             <b id="dash-progress">12 Bài</b>
             <span>Beginner → Intermediate → Expert</span>
           </div>
           <div class="stat">
             <small>◈ MISTAKE SIMULATOR</small>
             <b>9 Lỗi</b>
-            <span>Replay 0.25x &amp; AI Coach 3 chế độ</span>
+            <span>So sánh cơ &amp; Replay 5 pha cua</span>
           </div>
         </div>
 
@@ -118,7 +116,7 @@
             <div>
               <small>02 · SINGLE-BOARD DISCIPLINE</small>
               <b>Snowboard Academy</b>
-              <p>Hỗ trợ Regular &amp; Goofy: từ Falling Leaf, C-Turn, Linked S-Turns đến Dynamic &amp; Euro Carving.</p>
+              <p>Hỗ trợ Regular &amp; Goofy: từ Falling Leaf, C-Turn, S-Turn liên hoàn đến Euro Carving.</p>
             </div>
             <span>KHÁM PHÁ HỌC VIỆN SNOWBOARD ↗</span>
           </button>
@@ -126,29 +124,29 @@
 
         <h2 class="section-title">Công cụ tương tác chuyên sâu</h2>
         <div class="tool-row">
-          <button id="dash-open-sandbox" class="tool-card"><span>⊞ Pose Sandbox &amp; Mistake Lab</span><span>↗</span></button>
-          <button id="dash-open-equip" class="tool-card"><span>◫ Equipment Lab 3D &amp; Sizing</span><span>↗</span></button>
-          <button id="dash-open-safety" class="tool-card"><span>⛨ Safety Academy (FIS Rules)</span><span>↗</span></button>
+          <button id="dash-open-sandbox" class="tool-card"><span>⊞ Pose Sandbox &amp; Phân tích Cơ</span><span>↗</span></button>
+          <button id="dash-open-equip" class="tool-card"><span>◫ Equipment Lab 3D &amp; Chọn size</span><span>↗</span></button>
+          <button id="dash-open-safety" class="tool-card"><span>⛨ Safety Academy (Quy tắc FIS)</span><span>↗</span></button>
         </div>
       </section>
 
-      <!-- ==================== PAGE 2/3/4: ACADEMY + SANDBOX WORKSPACE ==================== -->
+      <!-- ==================== PAGE 2/3/4: ACADEMY + SANDBOX ==================== -->
       <section id="page-lab" class="hidden">
         <div id="lab-banner" class="banner">
           <div>
             <small id="banner-kicker">LEARNING PATH / SKI</small>
             <h2 id="banner-title">Master the two edges.</h2>
-            <p id="banner-desc">Từ Snowplow cơ bản đến High Performance Carving trên mọi bề mặt tuyết.</p>
+            <p id="banner-desc">Từ Snowplow cơ bản đến High Performance Carving trên sườn dốc nghiêng thực tế.</p>
           </div>
           <button id="btn-goto-sandbox" class="primary-btn" style="margin-top:0;">Mở Pose Sandbox ↗</button>
         </div>
 
         <div id="lab-grid" class="lab-grid">
-          <!-- LEFT: Curriculum Panel (hidden in Sandbox-only focus or visible in Ski/Snowboard) -->
+          <!-- LEFT: Curriculum -->
           <aside id="curriculum-panel" class="panel">
             <div class="panel-head">
               <span class="panel-label">📚 Giáo trình 4 Cấp độ</span>
-              <span id="progress-label" style="font:700 11px 'DM Mono', monospace; color:#65c9d5;">0%</span>
+              <span id="progress-label" class="sem-good" style="font-weight:700;">0%</span>
             </div>
 
             <div class="progress-meta">
@@ -178,41 +176,43 @@
                 <div id="detail-drill" class="drill-box"></div>
               </div>
 
-              <button id="btn-mark-done" class="btn btn-green">✓ Đánh dấu hoàn thành bài này</button>
+              <button id="btn-mark-done" class="btn">✓ Đánh dấu hoàn thành bài này</button>
             </div>
           </aside>
 
-          <!-- CENTER: 3D Rider + Trajectory Map + Replay + Telemetry + AI Coach -->
+          <!-- CENTER: 3D Rider + 4 Primary Metrics + Trajectory + Replay + Muscles + AI Coach -->
           <div class="center-stack">
             <div class="viewports-grid">
               <div class="viewport-card">
                 <div class="viewport-bar">
-                  <span>3D RIDER VIEWER (WEBGL)</span>
+                  <select id="sel-camera" class="cam-select" aria-label="Chọn góc camera">
+                    <option value="iso">📷 Góc 3/4 (Orbit 360°)</option>
+                    <option value="rear">📷 Sau lưng (Follow)</option>
+                    <option value="front">📷 Phía trước (Front)</option>
+                    <option value="side">📷 Bên hông (Side)</option>
+                    <option value="top">📷 Từ trên xuống (Top)</option>
+                    <option value="boot">📷 Sát giày (Boot-Level)</option>
+                    <option value="drone">📷 Trên cao (Drone)</option>
+                  </select>
+
                   <div class="mini-btn-group">
-                    <button class="btn cam-btn active" data-cam="iso">3/4</button>
-                    <button class="btn cam-btn" data-cam="rear">Sau</button>
-                    <button class="btn cam-btn" data-cam="front">Trước</button>
-                    <button class="btn cam-btn" data-cam="side">Hông</button>
-                    <button class="btn cam-btn" data-cam="top">Trên</button>
-                    <button class="btn cam-btn" data-cam="boot">Sát giày</button>
-                    <button class="btn cam-btn" data-cam="drone">Drone</button>
-                  </div>
-                  <div class="mini-btn-group">
-                    <button id="btn-skeleton" class="btn btn-cyan">Skeleton</button>
-                    <button id="btn-vectors" class="btn btn-cyan active">Vectors</button>
-                    <button id="btn-ghost" class="btn btn-green">Ghost Chuẩn</button>
+                    <button id="btn-muscles" class="btn btn-orange">Muscles</button>
+                    <button id="btn-skeleton" class="btn">Skeleton</button>
+                    <button id="btn-vectors" class="btn active">Physics</button>
+                    <button id="btn-ghost" class="btn">Ghost</button>
+                    <button id="btn-labels" class="btn active">Nhãn</button>
                   </div>
                 </div>
-                <div class="canvas-wrap">
+                <div class="canvas-wrap primary-3d">
                   <canvas id="canvas-3d"></canvas>
+                  <svg id="joint-overlay" class="joint-overlay"></svg>
                   <div id="hud-edge" class="canvas-hud">Đế phẳng</div>
-                  <div class="canvas-hint">KÉO ĐỂ XOAY 360° · CUỘN ĐỂ PHÓNG TO</div>
                 </div>
               </div>
 
               <div class="viewport-card">
                 <div class="viewport-bar">
-                  <span>TRAJECTORY MAP (QUỸ ĐẠO)</span>
+                  <span class="viewport-bar-title">🗺️ Quỹ đạo trượt trên dốc</span>
                   <button id="btn-clear-trail" class="btn">Xóa vệt</button>
                 </div>
                 <div class="canvas-wrap">
@@ -221,74 +221,114 @@
               </div>
             </div>
 
-            <!-- Training Replay Timeline -->
-            <div class="replay-bar">
-              <div class="mini-btn-group">
-                <button id="btn-toggle-play" class="btn active">⏸ Dừng</button>
-                <button id="btn-step-back" class="btn" title="Lùi 1 frame">◀ -1f</button>
-                <button id="btn-step-fwd" class="btn" title="Tiến 1 frame">+1f ▶</button>
-              </div>
-
-              <div class="replay-scrubber">
-                <div class="replay-meta">
-                  <span id="replay-time">Live: 0.00s (Frame 0/0)</span>
-                  <span id="phase-badge" class="phase-pill">Transition</span>
+            <!-- 4 PRIMARY METRICS (Always prominent, especially on Mobile) -->
+            <div>
+              <div class="metrics-primary">
+                <div class="metric-card">
+                  <span class="metric-label">Góc cạnh (Edge Angle)</span>
+                  <span id="val-edge" class="metric-value">0°</span>
+                  <div class="metric-bar"><div id="bar-edge" style="background:var(--teal);"></div></div>
                 </div>
-                <input id="sl-replay" type="range" min="0" max="1" step="1" value="0" />
+                <div class="metric-card">
+                  <span class="metric-label">Bán kính cua</span>
+                  <span id="val-radius" class="metric-value">Thẳng</span>
+                  <div class="metric-bar"><div id="bar-radius" style="background:var(--teal);"></div></div>
+                </div>
+                <div class="metric-card">
+                  <span class="metric-label">Áp lực trước / sau</span>
+                  <span id="val-foreaft" class="metric-value">+25%</span>
+                  <div class="metric-bar"><div id="bar-foreaft" style="background:var(--teal);"></div></div>
+                </div>
+                <div class="metric-card">
+                  <span class="metric-label">Chế độ trượt</span>
+                  <span id="val-mode" class="metric-value sem-good">Ổn định</span>
+                  <div class="metric-bar"><div id="bar-mode" style="background:var(--teal);"></div></div>
+                </div>
               </div>
 
-              <div class="mini-btn-group">
-                <button class="btn speed-btn" data-speed="0.25">0.25x</button>
-                <button class="btn speed-btn" data-speed="0.5">0.5x</button>
-                <button class="btn speed-btn active" data-speed="1">1x</button>
+              <button id="btn-more-metrics" class="more-metrics-toggle">Xem thêm chỉ số (Tốc độ, Drift, Độ bám, Lực G) ▼</button>
+
+              <div id="metrics-extra" class="metrics-extra hidden">
+                <div class="metric-card">
+                  <span class="metric-label">Tốc độ (Ước lượng)</span>
+                  <span id="val-speed" class="metric-value">0 km/h</span>
+                  <div class="metric-bar"><div id="bar-speed" style="background:var(--teal);"></div></div>
+                </div>
+                <div class="metric-card">
+                  <span class="metric-label">Góc trượt ngang (Drift)</span>
+                  <span id="val-drift" class="metric-value">0.0°</span>
+                  <div class="metric-bar"><div id="bar-drift" style="background:var(--amber);"></div></div>
+                </div>
+                <div class="metric-card">
+                  <span class="metric-label">Độ bám cạnh</span>
+                  <span id="val-grip" class="metric-value">0%</span>
+                  <div class="metric-bar"><div id="bar-grip" style="background:var(--teal);"></div></div>
+                </div>
+                <div class="metric-card">
+                  <span class="metric-label">Lực G (Mô phỏng)</span>
+                  <span id="val-gforce" class="metric-value">1.0G</span>
+                  <div class="metric-bar"><div id="bar-gforce" style="background:var(--amber);"></div></div>
+                </div>
               </div>
             </div>
 
-            <!-- Live Telemetry -->
-            <div class="telemetry-grid">
-              <div class="metric-card">
-                <span class="metric-label">Tốc độ (Ước lượng)</span>
-                <span id="val-speed" class="metric-value">0 km/h</span>
-                <div class="metric-bar"><div id="bar-speed" style="background:#65c9d5;"></div></div>
+            <!-- REPLAY TIMELINE + MUSCLE LOAD SPARKLINE ACROSS 5 PHASES -->
+            <div class="replay-card">
+              <div class="replay-top">
+                <div class="mini-btn-group">
+                  <button id="btn-toggle-play" class="btn active">⏸ Dừng</button>
+                  <button id="btn-step-back" class="btn" title="Lùi 1 frame">◀ -1f</button>
+                  <button id="btn-step-fwd" class="btn" title="Tiến 1 frame">+1f ▶</button>
+                </div>
+
+                <div class="replay-scrubber">
+                  <div class="replay-meta">
+                    <span id="replay-time">Live: 0.00s (Frame 0/0)</span>
+                    <span id="phase-badge" class="phase-pill">Transition</span>
+                  </div>
+                  <input id="sl-replay" type="range" min="0" max="1" step="1" value="0" />
+                </div>
+
+                <div class="mini-btn-group">
+                  <button class="btn speed-btn" data-speed="0.25">0.25x</button>
+                  <button class="btn speed-btn" data-speed="0.5">0.5x</button>
+                  <button class="btn speed-btn active" data-speed="1">1x</button>
+                </div>
               </div>
-              <div class="metric-card">
-                <span class="metric-label">Bán kính cua</span>
-                <span id="val-radius" class="metric-value">Thẳng</span>
-                <div class="metric-bar"><div id="bar-radius" style="background:#a78bfa;"></div></div>
-              </div>
-              <div class="metric-card">
-                <span class="metric-label">Drift Angle</span>
-                <span id="val-drift" class="metric-value">0.0°</span>
-                <div class="metric-bar"><div id="bar-drift" style="background:#f59e0b;"></div></div>
-              </div>
-              <div class="metric-card">
-                <span class="metric-label">Độ bám cạnh</span>
-                <span id="val-grip" class="metric-value">0%</span>
-                <div class="metric-bar"><div id="bar-grip" style="background:#10b981;"></div></div>
-              </div>
-              <div class="metric-card">
-                <span class="metric-label">Carving</span>
-                <span id="val-carve" class="metric-value">0%</span>
-                <div class="metric-bar"><div id="bar-carve" style="background:#38bdf8;"></div></div>
-              </div>
-              <div class="metric-card">
-                <span class="metric-label">Skid / Phanh</span>
-                <span id="val-skid" class="metric-value">0%</span>
-                <div class="metric-bar"><div id="bar-skid" style="background:#e66b3d;"></div></div>
-              </div>
-              <div class="metric-card">
-                <span class="metric-label">Lực G (Mô phỏng)</span>
-                <span id="val-gforce" class="metric-value">1.0G</span>
-                <div class="metric-bar"><div id="bar-gforce" style="background:#ef4444;"></div></div>
+
+              <div class="muscle-chart-wrap">
+                <div class="muscle-chart-head">
+                  <span>📈 Biểu đồ tải cơ theo 5 pha của cú cua</span>
+                  <div class="chart-legend">
+                    <span style="color:#ef4444;">━ Đùi trước (Quads)</span>
+                    <span style="color:#facc15;">━ Cơ lõi (Obliques)</span>
+                    <span style="color:#2dd4bf;">━ Cơ mông (Glutes)</span>
+                    <span style="color:#38bdf8;">━ Bắp chân (Calves)</span>
+                  </div>
+                </div>
+                <canvas id="canvas-muscle-chart" class="muscle-chart-canvas"></canvas>
               </div>
             </div>
 
-            <!-- AI Coach (3 Modes) -->
+            <!-- INTERACTIVE MUSCLES PANEL -->
+            <section class="muscles-panel">
+              <div class="panel-head" style="margin-bottom:0;">
+                <span class="panel-label">💪 Tác động của 8 Nhóm Cơ (Chạm vào từng cơ để xem chi tiết)</span>
+                <span style="font-size:14px; color:var(--muted);">🟢 Nhẹ · 🟡 Trung bình · 🔴 Nặng</span>
+              </div>
+              <div class="emg-disclaimer">
+                Mức tải cơ là ước lượng theo tư thế, không phải đo điện cơ (EMG).
+              </div>
+              <div id="muscle-grid" class="muscle-grid"></div>
+              <div id="muscle-inspector" class="muscle-inspector"></div>
+            </section>
+
+            <!-- AI COACH (3 MODES) -->
             <div id="coach-card" class="coach-card status-normal">
               <div class="coach-head">
                 <div id="coach-title" class="coach-title">AI Coach đang sẵn sàng</div>
                 <div class="segmented">
-                  <button class="coach-mode-btn active cyan-active" data-coach="learning">Learning</button>
+                  <button class="coach-mode-btn active teal-active" data-coach="learning">Learning</button>
                   <button class="coach-mode-btn" data-coach="technical">Technical</button>
                   <button class="coach-mode-btn" data-coach="instructor">Instructor</button>
                 </div>
@@ -302,16 +342,16 @@
           <!-- RIGHT: Body Controls + Mistake Simulator + Snow Surface -->
           <aside class="panel controls-col controls-stack">
             <div class="panel-head">
-              <span class="panel-label">BODY CONTROLS</span>
-              <span style="font:600 9.5px 'DM Mono', monospace; color:#10b981;">● LIVE</span>
+              <span class="panel-label">🎛️ Điều khiển cơ thể</span>
+              <span class="sem-good" style="font-weight:700;">● LIVE</span>
             </div>
 
             <div class="sub-box">
-              <div class="sub-box-title">⚠ Mistake Simulator (9 Lỗi)</div>
+              <div class="sub-box-title">⚠ Mistake Simulator (So sánh lỗi &amp; tải cơ)</div>
               <select id="sel-mistake" class="alpine-select">
                 <option value="">-- Tư thế chuẩn (Không lỗi) --</option>
               </select>
-              <div id="mistake-desc" style="font-size:11px; color:#f2c98a;"></div>
+              <div id="mistake-desc" style="font-size:14px; color:#fde68a;"></div>
             </div>
 
             <div class="sub-box">
@@ -323,7 +363,7 @@
                 <button class="surface-btn" data-surface="ice">Mặt băng</button>
                 <button class="surface-btn" data-surface="wet">Tuyết ướt</button>
               </div>
-              <div id="surface-note" style="font-size:10.5px; color:#8fa2af;"></div>
+              <div id="surface-note" style="font-size:14px; color:var(--muted);"></div>
             </div>
 
             <div class="slider-group">
@@ -336,7 +376,7 @@
               <div class="slider-item">
                 <div class="slider-head"><label for="sl-foreaft">Trọng tâm Trước / Sau</label><span id="out-foreaft" class="slider-val">+25%</span></div>
                 <input id="sl-foreaft" type="range" min="-100" max="100" step="1" value="25" />
-                <div class="slider-ends"><span>Backseat</span><span>Ép mũi ván</span></div>
+                <div class="slider-ends"><span>Ngả sau</span><span>Ép mũi ván</span></div>
               </div>
 
               <div class="slider-item">
@@ -354,7 +394,7 @@
               <div class="slider-item">
                 <div class="slider-head"><label for="sl-knee">Độ chùng gối (Knee Flex)</label><span id="out-knee" class="slider-val">55%</span></div>
                 <input id="sl-knee" type="range" min="0" max="100" step="1" value="55" />
-                <div class="slider-ends"><span>Thẳng cứng</span><span>Chùng thấp</span></div>
+                <div class="slider-ends"><span>Thẳng</span><span>Chùng sâu</span></div>
               </div>
 
               <div class="slider-item">
@@ -371,7 +411,7 @@
             </div>
 
             <div>
-              <div class="slider-head" style="margin-bottom:5px;"><label>Độ dốc địa hình</label></div>
+              <div class="slider-head" style="margin-bottom:6px;"><label>Độ dốc sườn tuyết</label></div>
               <div class="slope-selector">
                 <button class="slope-btn active-green" data-slope="12">12° Dễ</button>
                 <button class="slope-btn" data-slope="22">22° Vừa</button>
@@ -400,23 +440,20 @@
         <div class="equip-grid">
           <div class="viewport-card">
             <div class="viewport-bar">
-              <span>3D EQUIPMENT VIEWER (WEBGL)</span>
+              <span class="viewport-bar-title">3D Equipment Viewer (WebGL)</span>
               <div class="mini-btn-group">
                 <button id="btn-eq-snowboard" class="btn active">Snowboard</button>
                 <button id="btn-eq-ski" class="btn">Ski</button>
-                <button id="btn-eq-explode" class="btn btn-cyan">Exploded View</button>
+                <button id="btn-eq-explode" class="btn btn-orange">Exploded View</button>
               </div>
             </div>
             <div class="canvas-wrap" style="height: 350px;">
               <canvas id="canvas-equip"></canvas>
-              <div class="canvas-hint">KÉO XOAY 360° · BẬT EXPLODED VIEW ĐỂ TÁCH LỚP CẤU TẠO</div>
             </div>
           </div>
 
           <div class="panel">
-            <div class="panel-head">
-              <span class="panel-label">📐 Equipment Matching Calculator</span>
-            </div>
+            <div class="panel-head"><span class="panel-label">📐 Equipment Matching Calculator</span></div>
             <div class="form-grid">
               <div class="form-field">
                 <label for="eq-disc">Bộ môn</label>
@@ -475,14 +512,14 @@
         <div id="safety-disclaimer" class="disclaimer-banner"></div>
 
         <div class="panel" style="margin-top:14px;">
-          <div class="panel-head"><span class="panel-label">📜 Quy tắc An toàn &amp; Ưu tiên trên đường trượt (FIS Conduct Rules)</span></div>
+          <div class="panel-head"><span class="panel-label">📜 Quy tắc An toàn &amp; Ưu tiên trên đường trượt (FIS)</span></div>
           <div id="fis-rules-grid" class="anatomy-grid"></div>
         </div>
 
         <div class="equip-grid">
           <div class="panel">
             <div class="panel-head"><span class="panel-label">✅ Checklist Kiểm tra Thiết bị trước lượt trượt</span></div>
-            <ul id="safety-checklist" style="padding-left:18px; display:flex; flex-direction:column; gap:8px; font-size:12.5px; color:#d4e2ea;"></ul>
+            <ul id="safety-checklist" style="padding-left:18px; display:flex; flex-direction:column; gap:8px; font-size:14px;"></ul>
           </div>
           <div class="panel">
             <div class="panel-head"><span class="panel-label">🤸 Kỹ thuật Ngã An Toàn</span></div>
@@ -492,12 +529,12 @@
 
         <div class="panel" style="margin-top:14px;">
           <div class="panel-head"><span class="panel-label">⚙ Giả định &amp; Giới hạn Mô phỏng Vật lý</span></div>
-          <ul id="physics-assumptions" style="padding-left:18px; display:flex; flex-direction:column; gap:6px; font-size:12px; color:#8fa2af;"></ul>
+          <ul id="physics-assumptions" style="padding-left:18px; display:flex; flex-direction:column; gap:6px; font-size:14px; color:var(--muted);"></ul>
         </div>
       </section>
 
       <footer class="app-footer">
-        <span>© 2026 ALPINE LAB 3D · INTERACTIVE BIOMECHANICS</span>
+        <span>© 2026 ALPINE LAB 3D · MÔ HÌNH NGƯỜI 1,75M &amp; PHÂN TÍCH TẢI CƠ</span>
         <span>BUILT FOR THE NEXT TURN ●</span>
       </footer>
     </main>
